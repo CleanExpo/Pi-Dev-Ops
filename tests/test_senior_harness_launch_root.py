@@ -162,7 +162,7 @@ def test_clear_between_fallback_lookup_and_lock_denies(
         found = real(session_id, surface)
         if not calls:
             calls.append(1)
-            setup_hooks.clear_launch_root(session_id)
+            setup_hooks.clear_launch_root(session_id, surface)
         return found
 
     monkeypatch.setattr(setup_hooks, "launch_root_state", lookup_then_clear)

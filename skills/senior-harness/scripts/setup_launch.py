@@ -54,30 +54,36 @@ def record_launch_root(session_id: str, surface: str, project_root: Path) -> Non
     _write_state(path, record)
 
 
-def clear_launch_root(session_id: str) -> None:
-    """Drop the launch-root record and the receipt it names.
+def clear_launch_root(session_id: str, surface: str) -> None:
+    """Drop this surface's launch-root record and the receipt it names.
 
     A clear sent from another cwd (outside Git, or another checkout) otherwise
     left that receipt in place: the old objective kept governing, and a later
     pending record collided with it and locked the session. Only a record whose
-    seal verifies for this session is followed, so a forged record cannot point
-    the delete anywhere else.
+    seal verifies for this session AND this host surface is followed, so neither
+    a forged record nor a clear on another surface can delete another receipt.
+    A valid record owned by another surface is left untouched; an unreadable or
+    forged record is dropped, as before.
     """
     path = _launch_record_path(session_id)
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
     except (OSError, json.JSONDecodeError):
         record = None
     if isinstance(record, dict):
         seal = record.get("launch_seal")
         root = record.get("launch_root")
-        if (
+        verified = (
             isinstance(seal, str)
             and hmac.compare_digest(seal, _launch_seal(record))
+            and record.get("kind") == LAUNCH_RECORD_KIND
             and record.get("session_key") == _session_key(session_id)
-            and isinstance(root, str)
-            and Path(root).is_absolute()
-        ):
+        )
+        if verified and record.get("surface") != surface:
+            return
+        if verified and isinstance(root, str) and Path(root).is_absolute():
             _state_path(Path(root), session_id).unlink(missing_ok=True)
     path.unlink(missing_ok=True)
 

@@ -151,14 +151,16 @@ def _read_pending_objective(
     return pending
 
 
-def _clear_pending(event: str, path: Path, session_id: str) -> dict[str, Any]:
+def _clear_pending(
+    event: str, path: Path, session_id: str, surface: str
+) -> dict[str, Any]:
     from setup_launch import clear_launch_root  # setup_launch imports this module
 
     path.unlink(missing_ok=True)
     # A clear must also stop the launch-root fallback and discard the receipt it
     # names, or the cleared objective keeps governing and later collides with
     # the next pending record.
-    clear_launch_root(session_id)
+    clear_launch_root(session_id, surface)
     return _hook_output(
         event,
         "Senior Harness cleared the pending objective lock. The next user prompt will become the new primary objective.",
@@ -226,7 +228,7 @@ def _record_pending_objective(
     path = _pending_state_path(session_id)
     if event == "SessionStart" and payload.get("source") == "clear":
         with _state_lock(_session_lock_path(session_id)):
-            return _clear_pending(event, path, session_id)
+            return _clear_pending(event, path, session_id, surface)
     if event == "PreToolUse":
         return _outside_git_tool(payload, event)
     if event != "UserPromptSubmit":

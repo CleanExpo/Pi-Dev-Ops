@@ -117,3 +117,36 @@ def test_unsealed_receipt_at_launch_root_is_not_trusted(tmp_path: Path) -> None:
     reply = _prompt(session, outside, "Yes, attach it", env)
     assert "Forged text" not in reply.get("additionalContext", ""), reply
     assert "Senior Harness denied the prompt" in reply["additionalContext"], reply
+
+
+def test_clear_on_another_surface_keeps_this_surface_receipt(tmp_path: Path) -> None:
+    """A clear from a different host surface must not discard this surface's objective.
+
+    Codex review of aabf94f72: the launch-root delete checked the seal and session
+    key but not the surface, so a Codex clear wiped a Claude session's receipt.
+    """
+    import json
+    import subprocess
+    import sys
+
+    from tests._senior_harness_setup_support import SCRIPT_DIR
+
+    env = _tamper_env(tmp_path)
+    session = "shared-session-id"
+    _prompt(session, REPO_ROOT, OBJECTIVE, env)
+    receipts = [
+        p for p in (tmp_path / "state").rglob("*.json")
+        if "pending-project" not in p.parts and "launch-root" not in p.parts
+        and OBJECTIVE in p.read_text(encoding="utf-8")
+    ]
+    assert len(receipts) == 1, receipts
+    outside = tmp_path / "not-git"
+    outside.mkdir()
+    subprocess.run(
+        [sys.executable, str(SCRIPT_DIR / "setup_driver.py"), "hook", "--surface", "codex",
+         "--event", "SessionStart", "--allow-non-git"],
+        input=json.dumps({"session_id": session, "cwd": str(outside),
+                          "hook_event_name": "SessionStart", "source": "clear"}),
+        text=True, capture_output=True, env=env, check=False,
+    )
+    assert receipts[0].is_file(), "a codex clear deleted the claude receipt"
