@@ -152,10 +152,13 @@ def _read_pending_objective(
 
 
 def _clear_pending(event: str, path: Path, session_id: str) -> dict[str, Any]:
+    from setup_launch import clear_launch_root  # setup_launch imports this module
+
     path.unlink(missing_ok=True)
-    # A clear must also stop the launch-root fallback, or the cleared session's
-    # receipt would keep governing writes outside Git, which were denied before.
-    _launch_record_path(session_id).unlink(missing_ok=True)
+    # A clear must also stop the launch-root fallback and discard the receipt it
+    # names, or the cleared objective keeps governing and later collides with
+    # the next pending record.
+    clear_launch_root(session_id)
     return _hook_output(
         event,
         "Senior Harness cleared the pending objective lock. The next user prompt will become the new primary objective.",
@@ -257,10 +260,22 @@ def _admitted_elsewhere(
     if routed is None:
         return None
     root, state_path, _seal = routed
+    from setup_validation import _receipt_envelope_errors  # imports this module
+
     try:
-        primary = _read_state(state_path)["receipt"]["setup_contract"]["literal_objective"]
-    except (KeyError, TypeError, SetupError):
-        return None
+        receipt = _read_state(state_path)["receipt"]
+        contract, errors = _receipt_envelope_errors(receipt)
+        primary = contract.get("literal_objective")
+    except (KeyError, TypeError, AttributeError, SetupError) as exc:
+        errors, primary = [f"startup receipt cannot be read: {exc}"], None
+    if errors or not isinstance(primary, str):
+        reason = "; ".join(errors) or "startup receipt has no literal objective"
+        return _hook_output(
+            event,
+            f"Senior Harness denied the prompt: the launch-root receipt at {root} is invalid "
+            f"({reason}). Use an explicit SessionStart with source=clear to discard it.",
+            deny=True,
+        )
     return _hook_output(
         event,
         f"Senior Harness primary objective remains frozen byte-for-byte: {primary!r}. "
