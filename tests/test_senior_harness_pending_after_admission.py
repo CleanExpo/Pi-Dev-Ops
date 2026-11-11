@@ -1,0 +1,64 @@
+"""A prompt sent from outside Git after admission must not lock the session.
+
+Before this fix, an admitted session whose cwd had moved outside Git (a persisted
+`cd`, a scratchpad folder) froze its next prompt -- often a background task
+notification or a one-word reply -- as a *pending* objective. The next prompt
+back inside the project then found both the frozen objective and the pending
+one, could not order them, and denied every prompt until `/clear`.
+"""
+
+from __future__ import annotations
+
+from tests._senior_harness_setup_support import (
+    Path,
+    REPO_ROOT,
+    _global_hook,
+    _tamper_env,
+)
+
+OBJECTIVE = "Develop the Senior Harness pending-after-admission guard"
+
+
+def _prompt(session: str, cwd: Path, prompt: str, env: dict[str, str]) -> dict:
+    return _global_hook(
+        "UserPromptSubmit",
+        {"session_id": session, "cwd": str(cwd), "prompt": prompt},
+        env,
+    )
+
+
+def _pending_records(tmp_path: Path) -> list[Path]:
+    return list((tmp_path / "state" / "pending-project").glob("*.json"))
+
+
+def test_prompt_outside_git_after_admission_does_not_lock_session(
+    tmp_path: Path,
+) -> None:
+    env = _tamper_env(tmp_path)
+    session = "pending-after-admission"
+    admitted = _prompt(session, REPO_ROOT, OBJECTIVE, env)
+    assert "froze the primary objective" in admitted["additionalContext"]
+    outside = tmp_path / "not-git"
+    outside.mkdir()
+
+    reply = _prompt(session, outside, "Yes, attach it", env)
+    assert reply.get("permissionDecision") != "deny", reply
+    assert reply.get("decision") != "block", reply
+    assert OBJECTIVE in reply["additionalContext"]
+    assert _pending_records(tmp_path) == []
+
+    back_home = _prompt(session, REPO_ROOT, "Open RestoreAssist", env)
+    assert back_home.get("permissionDecision") != "deny", back_home
+    assert back_home.get("decision") != "block", back_home
+    assert OBJECTIVE in back_home["additionalContext"]
+
+
+def test_never_admitted_session_outside_git_still_freezes_pending(
+    tmp_path: Path,
+) -> None:
+    env = _tamper_env(tmp_path)
+    outside = tmp_path / "not-git"
+    outside.mkdir()
+    first = _prompt("never-admitted-pending", outside, "Plan the work", env)
+    assert "froze a pending primary objective" in first["additionalContext"]
+    assert len(_pending_records(tmp_path)) == 1

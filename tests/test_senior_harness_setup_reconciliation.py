@@ -12,6 +12,8 @@ from tests._senior_harness_setup_support import (
     setup_driver_module,
 )
 
+import setup_state  # noqa: E402  (importable once the support module sets sys.path)
+
 
 def _project_context(
     tmp_path: Path,
@@ -40,19 +42,17 @@ def _submit(base: dict[str, str], roots: list[Path], prompt: str) -> dict:
 
 
 def _record_pending(tmp_path: Path, session_id: str, prompt: str) -> Path:
-    outside = tmp_path / "outside-any-checkout"
-    outside.mkdir(exist_ok=True)
-    setup_driver_module._record_pending_objective(
-        {
-            "session_id": session_id,
-            "cwd": str(outside),
-            "hook_event_name": "UserPromptSubmit",
-            "prompt": prompt,
-        },
-        surface="codex",
-        event="UserPromptSubmit",
+    """Plant a sealed pending record directly.
+
+    The hook no longer writes one after admission; planting covers records left
+    by older versions, which reconciliation must still handle.
+    """
+    path = setup_driver_module._pending_state_path(session_id)
+    setup_state._pending_prompt(
+        {"session_id": session_id, "prompt": prompt},
+        surface="codex", event="UserPromptSubmit", path=path, session_id=session_id,
     )
-    return setup_driver_module._pending_state_path(session_id)
+    return path
 
 
 def _write_invalid_pending(session_id: str) -> Path:

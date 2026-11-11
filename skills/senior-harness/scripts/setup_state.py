@@ -232,6 +232,38 @@ def _record_pending_objective(
             "Senior Harness global hook is inactive because this task is outside a Git project. No admission or authority claim was made.",
         )
     with _state_lock(_session_lock_path(session_id)):
+        admitted = _admitted_elsewhere(payload, surface=surface, event=event)
+        if admitted is not None:
+            return admitted
         return _pending_prompt(
             payload, surface=surface, event=event, path=path, session_id=session_id
         )
+
+
+def _admitted_elsewhere(
+    payload: dict[str, Any], *, surface: str, event: str
+) -> dict[str, Any] | None:
+    """An admitted session's prompt from outside Git is subordinate, never pending.
+
+    Freezing it as a pending objective made the next in-project prompt find two
+    objectives it could not order, and every prompt was denied until /clear.
+    """
+    from setup_launch import launch_root_state  # setup_launch imports this module
+
+    try:
+        routed = launch_root_state(payload["session_id"], surface)
+    except SetupError as exc:
+        return _hook_output(event, _pending_quarantine_reason(exc), deny=True)
+    if routed is None:
+        return None
+    root, state_path, _seal = routed
+    try:
+        primary = _read_state(state_path)["receipt"]["setup_contract"]["literal_objective"]
+    except (KeyError, TypeError, SetupError):
+        return None
+    return _hook_output(
+        event,
+        f"Senior Harness primary objective remains frozen byte-for-byte: {primary!r}. "
+        f"This prompt was sent from outside Git and is a subordinate instruction under "
+        f"the launch-root receipt at {root}; it grants no new authority.",
+    )
