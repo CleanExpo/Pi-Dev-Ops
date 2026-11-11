@@ -10,6 +10,7 @@ from setup_launch import clear_launch_root, launch_root_state
 from setup_pretool import handle_pretool
 from setup_prompt import handle_prompt
 from setup_repository import _git
+from setup_ownership import _owned_by_other_surface
 from setup_state import _pending_state_path, _session_lock_path, _state_lock, _state_path
 
 
@@ -62,8 +63,9 @@ def _handle_session_start(
     payload: dict[str, Any], state_path: Path, pending_path: Path, surface: str
 ) -> dict[str, Any]:
     if payload.get("source") == "clear":
-        state_path.unlink(missing_ok=True)
-        pending_path.unlink(missing_ok=True)
+        for path in (state_path, pending_path):
+            if not _owned_by_other_surface(path, surface):
+                path.unlink(missing_ok=True)
         clear_launch_root(payload["session_id"], surface)
         return _hook_output(
             "SessionStart",

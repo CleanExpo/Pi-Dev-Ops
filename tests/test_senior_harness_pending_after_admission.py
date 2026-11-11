@@ -150,3 +150,76 @@ def test_clear_on_another_surface_keeps_this_surface_receipt(tmp_path: Path) -> 
         text=True, capture_output=True, env=env, check=False,
     )
     assert receipts[0].is_file(), "a codex clear deleted the claude receipt"
+
+
+def _hook_on(surface: str, event: str, payload: dict, env: dict[str, str]) -> None:
+    import json
+    import subprocess
+    import sys
+
+    from tests._senior_harness_setup_support import SCRIPT_DIR
+
+    subprocess.run(
+        [sys.executable, str(SCRIPT_DIR / "setup_driver.py"), "hook", "--surface", surface,
+         "--event", event, "--allow-non-git"],
+        input=json.dumps({**payload, "hook_event_name": event}),
+        text=True, capture_output=True, env=env, check=False,
+    )
+
+
+def _receipt_files(tmp_path: Path, text: str) -> list[Path]:
+    return [
+        p for p in (tmp_path / "state").rglob("*.json")
+        if "pending-project" not in p.parts and "launch-root" not in p.parts
+        and text in p.read_text(encoding="utf-8")
+    ]
+
+
+def test_in_repo_clear_on_another_surface_keeps_this_surface_receipt(
+    tmp_path: Path,
+) -> None:
+    """Codex review round 2: the in-repository clear path had the same cross-surface hole."""
+    env = _tamper_env(tmp_path)
+    session = "shared-session-in-repo"
+    _prompt(session, REPO_ROOT, OBJECTIVE, env)
+    receipts = _receipt_files(tmp_path, OBJECTIVE)
+    assert len(receipts) == 1, receipts
+    _hook_on("codex", "SessionStart",
+             {"session_id": session, "cwd": str(REPO_ROOT), "source": "clear"}, env)
+    assert receipts[0].is_file(), "an in-repo codex clear deleted the claude receipt"
+    again = _prompt(session, REPO_ROOT, "A later subordinate prompt", env)
+    assert OBJECTIVE in again["additionalContext"]
+
+
+def test_clear_on_another_surface_keeps_that_surface_pending_record(
+    tmp_path: Path,
+) -> None:
+    """A pending record is owned by its surface too; another surface's clear leaves it."""
+    env = _tamper_env(tmp_path)
+    session = "shared-session-pending"
+    outside = tmp_path / "not-git"
+    outside.mkdir()
+    _hook_on("codex", "UserPromptSubmit",
+             {"session_id": session, "cwd": str(outside), "prompt": "Codex pending"}, env)
+    assert len(_pending_records(tmp_path)) == 1
+    for cwd in (outside, REPO_ROOT):
+        _session_start(session, cwd, env, "clear")
+        assert len(_pending_records(tmp_path)) == 1, f"claude clear from {cwd} removed it"
+
+
+def test_forged_receipt_naming_another_surface_is_still_clearable(
+    tmp_path: Path,
+) -> None:
+    """Ownership is read only under a valid seal, so a forged record cannot block a clear."""
+    import json
+
+    env = _tamper_env(tmp_path)
+    session = "forged-surface-receipt"
+    _prompt(session, REPO_ROOT, OBJECTIVE, env)
+    receipts = _receipt_files(tmp_path, OBJECTIVE)
+    assert len(receipts) == 1, receipts
+    state = json.loads(receipts[0].read_text(encoding="utf-8"))
+    state["receipt"]["setup_contract"]["surface"] = "codex"
+    receipts[0].write_text(json.dumps(state), encoding="utf-8")
+    _session_start(session, REPO_ROOT, env, "clear")
+    assert not receipts[0].is_file(), "a forged owner surface made the receipt unclearable"

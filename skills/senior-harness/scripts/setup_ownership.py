@@ -1,0 +1,80 @@
+"""Which sealed record governs a session, and which host surface owns it.
+
+Split from setup_state so that module stays under the 300-line ceiling. Both
+helpers read records only under a verified seal: an unsealed or forged record
+never governs a prompt and never shields itself from a clear.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+from pathlib import Path
+from typing import Any
+
+from setup_common import SetupError, _hook_output
+from setup_launch import launch_root_state
+from setup_state import _pending_objective_seal, _pending_quarantine_reason, _read_state
+from setup_validation import _receipt_envelope_errors
+
+
+def _admitted_elsewhere(
+    payload: dict[str, Any], *, surface: str, event: str
+) -> dict[str, Any] | None:
+    """An admitted session's prompt from outside Git is subordinate, never pending.
+
+    Freezing it as a pending objective made the next in-project prompt find two
+    objectives it could not order, and every prompt was denied until /clear.
+    """
+    try:
+        routed = launch_root_state(payload["session_id"], surface)
+    except SetupError as exc:
+        return _hook_output(event, _pending_quarantine_reason(exc), deny=True)
+    if routed is None:
+        return None
+    root, state_path, _seal = routed
+    try:
+        receipt = _read_state(state_path)["receipt"]
+        contract, errors = _receipt_envelope_errors(receipt)
+        primary = contract.get("literal_objective")
+    except (KeyError, TypeError, AttributeError, SetupError) as exc:
+        errors, primary = [f"startup receipt cannot be read: {exc}"], None
+    if errors or not isinstance(primary, str):
+        reason = "; ".join(errors) or "startup receipt has no literal objective"
+        return _hook_output(
+            event,
+            f"Senior Harness denied the prompt: the launch-root receipt at {root} is invalid "
+            f"({reason}). Use an explicit SessionStart with source=clear to discard it.",
+            deny=True,
+        )
+    return _hook_output(
+        event,
+        f"Senior Harness primary objective remains frozen byte-for-byte: {primary!r}. "
+        f"This prompt was sent from outside Git and is a subordinate instruction under "
+        f"the launch-root receipt at {root}; it grants no new authority.",
+    )
+
+
+def _owned_by_other_surface(path: Path, surface: str) -> bool:
+    """True only when a record's VALID seal names a different host surface.
+
+    Every clear path asks this before deleting a receipt or pending record, so a
+    clear on one surface (Codex, Claude, Cursor) never discards another
+    surface's objective for the same session id. An unreadable, unsealed or
+    forged record yields False and stays clearable, so ownership can never be
+    forged into a lock that no clear can lift.
+    """
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(record, dict):
+        return False
+    owner = None
+    if isinstance(record.get("receipt"), dict):
+        contract, errors = _receipt_envelope_errors(record["receipt"])
+        owner = None if errors else contract.get("surface")
+    elif isinstance(record.get("pending_seal"), str):
+        if hmac.compare_digest(record["pending_seal"], _pending_objective_seal(record)):
+            owner = record.get("surface")
+    return isinstance(owner, str) and owner != surface
