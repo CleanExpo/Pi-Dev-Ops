@@ -156,10 +156,9 @@ def _clear_pending(
 ) -> dict[str, Any]:
     from setup_launch import clear_launch_root  # setup_launch imports this module
 
-    from setup_ownership import _owned_by_other_surface  # imports this module
+    from setup_ownership import discard_unless_owned_elsewhere  # imports this module
 
-    if not _owned_by_other_surface(path, surface, session_id):
-        path.unlink(missing_ok=True)
+    discard_unless_owned_elsewhere(path, surface, session_id)
     # A clear must also stop the launch-root fallback and discard the receipt it
     # names, or the cleared objective keeps governing and later collides with
     # the next pending record.

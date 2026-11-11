@@ -87,3 +87,17 @@ def _owned_by_other_surface(path: Path, surface: str, session_id: str) -> bool:
     else:
         claimed = None
     return isinstance(claimed, str) and claimed != surface
+
+
+def discard_unless_owned_elsewhere(path: Path, surface: str, session_id: str) -> bool:
+    """The ONLY way a clear deletes a session receipt or pending record.
+
+    Rounds 1, 2 and 4 of review each found a clear path that unlinked a record
+    itself and skipped the ownership check. Routing every deletion through this
+    one function, and pinning that no other call site unlinks these records
+    (tests/test_senior_harness_pending_after_admission.py), removes that kind.
+    """
+    if _owned_by_other_surface(path, surface, session_id):
+        return False
+    path.unlink(missing_ok=True)
+    return True

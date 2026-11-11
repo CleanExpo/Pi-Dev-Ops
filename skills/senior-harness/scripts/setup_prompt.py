@@ -104,7 +104,9 @@ def _admit_prompt(
     receipt = admit_startup(contract)
     _write_state(state_path, {"receipt": receipt, "first_tool_admitted": False})
     record_launch_root(session_id, surface, project_root)
-    pending_path.unlink(missing_ok=True)
+    from setup_ownership import discard_unless_owned_elsewhere  # imports this module
+
+    discard_unless_owned_elsewhere(pending_path, surface, session_id)
     interaction = contract["interaction"]
     grill = (
         " Grill interaction is active: use the governed Grill session controller; project mutation and worker dispatch remain denied until its shared-understanding receipt validates."

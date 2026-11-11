@@ -84,7 +84,9 @@ def clear_launch_root(session_id: str, surface: str) -> None:
         if verified and record.get("surface") != surface:
             return
         if verified and isinstance(root, str) and Path(root).is_absolute():
-            _state_path(Path(root), session_id).unlink(missing_ok=True)
+            from setup_ownership import discard_unless_owned_elsewhere  # imports this module
+
+            discard_unless_owned_elsewhere(_state_path(Path(root), session_id), surface, session_id)
     path.unlink(missing_ok=True)
 
 
