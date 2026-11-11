@@ -210,7 +210,13 @@ def test_clear_on_another_surface_keeps_that_surface_pending_record(
 def test_forged_receipt_naming_another_surface_is_still_clearable(
     tmp_path: Path,
 ) -> None:
-    """Ownership is read only under a valid seal, so a forged record cannot block a clear."""
+    """Ownership is read only under a valid seal, so a forged record cannot block a clear.
+
+    The clear comes from codex while the launch record belongs to claude, so
+    clear_launch_root leaves the receipt alone and only the shared ownership
+    check decides (Codex round 3: the earlier version let clear_launch_root
+    delete it, so the test passed even when the check always said "keep").
+    """
     import json
 
     env = _tamper_env(tmp_path)
@@ -219,7 +225,34 @@ def test_forged_receipt_naming_another_surface_is_still_clearable(
     receipts = _receipt_files(tmp_path, OBJECTIVE)
     assert len(receipts) == 1, receipts
     state = json.loads(receipts[0].read_text(encoding="utf-8"))
-    state["receipt"]["setup_contract"]["surface"] = "codex"
+    state["receipt"]["setup_contract"]["surface"] = "cursor"
     receipts[0].write_text(json.dumps(state), encoding="utf-8")
-    _session_start(session, REPO_ROOT, env, "clear")
+    _hook_on("codex", "SessionStart",
+             {"session_id": session, "cwd": str(REPO_ROOT), "source": "clear"}, env)
     assert not receipts[0].is_file(), "a forged owner surface made the receipt unclearable"
+
+
+def test_sealed_pending_record_from_another_session_is_still_clearable(
+    tmp_path: Path,
+) -> None:
+    """A valid seal proves origin, not which session's slot the record sits in.
+
+    Codex round 3: a codex pending record for session A, copied byte for byte to
+    session B's slot, survived B's clear and denied B's next prompt.
+    """
+    import hashlib
+    import shutil
+
+    env = _tamper_env(tmp_path)
+    outside = tmp_path / "not-git"
+    outside.mkdir()
+    _hook_on("codex", "UserPromptSubmit",
+             {"session_id": "session-a", "cwd": str(outside), "prompt": "A pending"}, env)
+    (source,) = _pending_records(tmp_path)
+    target = source.with_name(hashlib.sha256(b"session-b").hexdigest() + ".json")
+    shutil.copyfile(source, target)
+    _session_start("session-b", outside, env, "clear")
+    assert not target.is_file(), "a copied record from another session survived the clear"
+    assert source.is_file(), "the clear must not touch session A's own record"
+    nxt = _prompt("session-b", outside, "B objective", env)
+    assert "froze a pending primary objective" in nxt["additionalContext"], nxt

@@ -158,7 +158,7 @@ def _clear_pending(
 
     from setup_ownership import _owned_by_other_surface  # imports this module
 
-    if not _owned_by_other_surface(path, surface):
+    if not _owned_by_other_surface(path, surface, session_id):
         path.unlink(missing_ok=True)
     # A clear must also stop the launch-root fallback and discard the receipt it
     # names, or the cleared objective keeps governing and later collides with

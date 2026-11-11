@@ -7,14 +7,13 @@ never governs a prompt and never shields itself from a clear.
 
 from __future__ import annotations
 
-import hmac
 import json
 from pathlib import Path
 from typing import Any
 
 from setup_common import SetupError, _hook_output
 from setup_launch import launch_root_state
-from setup_state import _pending_objective_seal, _pending_quarantine_reason, _read_state
+from setup_state import _pending_quarantine_reason, _read_pending_objective, _read_state
 from setup_validation import _receipt_envelope_errors
 
 
@@ -55,14 +54,20 @@ def _admitted_elsewhere(
     )
 
 
-def _owned_by_other_surface(path: Path, surface: str) -> bool:
-    """True only when a record's VALID seal names a different host surface.
+def _owned_by_other_surface(path: Path, surface: str, session_id: str) -> bool:
+    """True only when a VALID record for THIS session names a different host surface.
 
     Every clear path asks this before deleting a receipt or pending record, so a
     clear on one surface (Codex, Claude, Cursor) never discards another
-    surface's objective for the same session id. An unreadable, unsealed or
-    forged record yields False and stays clearable, so ownership can never be
-    forged into a lock that no clear can lift.
+    surface's objective for the same session id. An unreadable, unsealed,
+    forged or wrong-session record yields False and stays clearable, so
+    ownership can never be forged or copied into a lock that no clear can lift.
+
+    Validity is decided by the same validators the prompt path uses (never a
+    copy of them): _read_pending_objective for pending records, which binds the
+    seal, the session key and the surface; _receipt_envelope_errors for receipts.
+    A receipt carries no session identity, so its binding is its session-keyed
+    path; that limit is tracked separately, not checked here.
     """
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -70,11 +75,15 @@ def _owned_by_other_surface(path: Path, surface: str) -> bool:
         return False
     if not isinstance(record, dict):
         return False
-    owner = None
+    claimed = record.get("surface")
     if isinstance(record.get("receipt"), dict):
         contract, errors = _receipt_envelope_errors(record["receipt"])
-        owner = None if errors else contract.get("surface")
-    elif isinstance(record.get("pending_seal"), str):
-        if hmac.compare_digest(record["pending_seal"], _pending_objective_seal(record)):
-            owner = record.get("surface")
-    return isinstance(owner, str) and owner != surface
+        claimed = None if errors else contract.get("surface")
+    elif isinstance(claimed, str):
+        try:
+            _read_pending_objective(path, session_id=session_id, surface=claimed)
+        except SetupError:
+            claimed = None
+    else:
+        claimed = None
+    return isinstance(claimed, str) and claimed != surface

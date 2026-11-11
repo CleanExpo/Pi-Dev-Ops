@@ -64,7 +64,7 @@ def _handle_session_start(
 ) -> dict[str, Any]:
     if payload.get("source") == "clear":
         for path in (state_path, pending_path):
-            if not _owned_by_other_surface(path, surface):
+            if not _owned_by_other_surface(path, surface, payload["session_id"]):
                 path.unlink(missing_ok=True)
         clear_launch_root(payload["session_id"], surface)
         return _hook_output(
