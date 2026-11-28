@@ -28,7 +28,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 sys.path.insert(0, str(REPO / "mesh"))
 
-from mesh_helpers import Break, load_module  # noqa: E402
+from mesh_helpers import Break, install_sleep_fake, load_module  # noqa: E402
 
 import heartbeat  # noqa: E402
 import node_health  # noqa: E402
@@ -194,11 +194,7 @@ def runner(monkeypatch, tmp_path):
     monkeypatch.setattr(mod, "active_agent_count", lambda *a, **k: 0)
     mod.claims = []
     monkeypatch.setattr(mod, "get_work", lambda: mod.claims.append(1) or [{"linear_id": "RA-1"}])
-
-    def sleep(secs):
-        if secs == mod.POLL_INTERVAL:
-            raise Break()
-    monkeypatch.setattr(mod.time, "sleep", sleep)
+    install_sleep_fake(monkeypatch, mod, lambda calls: calls[-1] == mod.POLL_INTERVAL)
     monkeypatch.setattr(sys, "argv", ["runner"])
     return mod
 

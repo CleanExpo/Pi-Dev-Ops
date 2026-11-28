@@ -1,0 +1,52 @@
+{
+  "schema": "done/1",
+  "work_id": "w_53abb342d7e8",
+  "version": 1,
+  "supersedes": null,
+  "goal": "RA-8670: every raising sleep fake in the mesh tests is installed by one helper in tests/mesh_helpers.py that counts and raises only on the installing thread; a check refuses any hand-written fake on the shared time.sleep that is not provably inert; the hold-reporting test passes 20 of 20 with a background sleeping thread, each under a hard limit; the same driver and check are red on the pinned old commit d8d57d83",
+  "created_at_utc": "2026-11-28T15:15:45Z",
+  "identity_key": "fix/ra-8670-thread-scoped-sleep-fake@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/nervous-darwin-b40260",
+  "baseline_observed": {
+    "head": "d8d57d834542a71e09de5fea9955e2c64e1e36a3",
+    "branch": "fix/ra-8670-thread-scoped-sleep-fake",
+    "dirty_count": 0
+  },
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "The thread-scoped sleep helper's own tests and the check against hand-written raising sleep fakes both pass on this head.",
+      "recipe": "./.venv/bin/python -B .claude/done/work/w_53abb342d7e8/checks.py guard",
+      "timeout": 300
+    },
+    {
+      "id": "C2",
+      "text": "All eight test files that used a raising fake on the shared time.sleep pass after moving to the helper.",
+      "recipe": "./.venv/bin/python -B .claude/done/work/w_53abb342d7e8/checks.py migrated",
+      "timeout": 600
+    },
+    {
+      "id": "C3",
+      "text": "The hold-reporting test that failed on main passes 20 runs of 20 with a background thread calling time.sleep, each run under a hard time limit.",
+      "recipe": "./.venv/bin/python -B .claude/done/work/w_53abb342d7e8/checks.py twenty",
+      "timeout": 900
+    },
+    {
+      "id": "C4",
+      "text": "Negative control: on the pinned commit d8d57d83 the old test passes alone, fails or hangs with the background sleeper, and the new check reports every one of the eight files; on this head the check reports nothing.",
+      "recipe": "./.venv/bin/python -B .claude/done/work/w_53abb342d7e8/checks.py old-red",
+      "timeout": 900
+    },
+    {
+      "id": "C5",
+      "text": "Scope: the change from the merge base touches only tests/, this work item and the size baselines, and includes the helper, the driver, both new test files and all eight migrated files.",
+      "recipe": "./.venv/bin/python -B .claude/done/work/w_53abb342d7e8/checks.py scope",
+      "timeout": 60
+    },
+    {
+      "id": "C6",
+      "text": "Ruff passes on every changed test file and both repo size gates (file length, function length) pass.",
+      "recipe": "./.venv/bin/python -B .claude/done/work/w_53abb342d7e8/checks.py lint",
+      "timeout": 300
+    }
+  ]
+}

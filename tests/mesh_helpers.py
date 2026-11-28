@@ -13,13 +13,17 @@ extract rather than shave prose to fit.
 """
 from __future__ import annotations
 
+import functools
 import importlib.util
 import sys
+import threading
+import time
 import types
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _REAL_POPEN = __import__("subprocess").Popen  # captured before any test patches it
+_REAL_SLEEP = time.sleep  # likewise: what every caller but the code under test still gets
 
 
 def load_module(name: str, rel: str):
@@ -41,6 +45,57 @@ class Break(Exception):
     The loop only reaches its poll sleep once the work queue has drained, so
     arriving here is itself the assertion that it drained rather than spinning.
     """
+
+
+@functools.lru_cache(maxsize=None)
+def _repo_code(filename: str) -> bool:
+    """True when `filename` is a source file of this repository: code a test
+    drives. The standard library and installed packages are not, wherever the
+    virtualenv sits, and neither is code with no file (`<string>`, `<frozen ...>`):
+    such a name is not a path, and resolving it would place it under the
+    working directory, which is this repository whenever the suite runs."""
+    try:
+        parts = Path(filename).resolve().relative_to(REPO_ROOT).parts if Path(filename).is_absolute() else ()
+    except (OSError, ValueError):
+        return False
+    return bool(parts) and not parts[0].startswith(".") and "site-packages" not in parts
+
+
+def install_sleep_fake(monkeypatch, mod, stop_when=None, *, each=None) -> list:
+    """Replace `mod.time.sleep` with a fake that answers only to the code under test.
+
+    `mod.time` is the standard `time` module, so whatever is put there is the
+    sleep for every caller in the process (RA-8670). This fake records, and can
+    raise, only for a call made on the thread that installed it, by a file of
+    this repository. Every other call goes to the real `time.sleep`, untouched
+    and uncounted. That is two callers a test never meant to count:
+
+      - another thread, such as one left over from an earlier test;
+      - the standard library on the owner's own thread: `Popen.wait(timeout=...)`
+        polls with `time.sleep` until the child is reaped, so a loop that runs
+        `subprocess.run(..., timeout=...)` spends a count whenever the child is
+        slow to exit, and a raise there lands inside `subprocess`.
+
+    Returns the list of seconds the code under test asked to sleep. On each
+    counted call: the seconds are appended, `each(secs)` runs if given, then
+    `Break` is raised if `stop_when(calls)` is true. This is the one place a
+    test may put a fake that raises or keeps state on the shared `time.sleep`;
+    `test_no_handwritten_sleep_fake.py` refuses any other.
+    """
+    owner = threading.get_ident()
+    calls: list = []
+
+    def sleep(secs):
+        if threading.get_ident() != owner or not _repo_code(sys._getframe(1).f_code.co_filename):
+            return _REAL_SLEEP(secs)
+        calls.append(secs)
+        if each is not None:
+            each(secs)
+        if stop_when is not None and stop_when(calls):
+            raise Break()
+
+    monkeypatch.setattr(mod.time, "sleep", sleep)
+    return calls
 
 
 class GroupLeaderPid:

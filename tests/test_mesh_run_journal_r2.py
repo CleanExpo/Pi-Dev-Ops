@@ -23,7 +23,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
-from mesh_helpers import Break  # noqa: E402
+from mesh_helpers import Break, install_sleep_fake  # noqa: E402
 from test_mesh_kill9_recovery import show  # noqa: E402
 from test_mesh_run_journal import agent, journals, orphan, reconcile, run, states  # noqa: E402
 from test_mesh_run_journal import runner  # noqa: E402,F401 — the shared fixture; F811 below is pytest injecting it
@@ -132,14 +132,7 @@ def test_r2_the_runner_loop_reconciles_on_every_cycle(runner, monkeypatch):
     monkeypatch.setattr(runner.run_journal, "Ticker", lambda: lambda rt, dry: ticks.append(dry))
     monkeypatch.setattr(runner, "get_work", lambda: [])
     monkeypatch.setattr(runner.runner_idle, "idle", lambda *a, **k: None)
-    sleeps: list = []
-
-    def sleep(_s):
-        sleeps.append(_s)
-        if len(sleeps) >= 2:
-            raise Break
-
-    monkeypatch.setattr(runner.time, "sleep", sleep)
+    install_sleep_fake(monkeypatch, runner, lambda calls: len(calls) >= 2)
     monkeypatch.setattr(sys, "argv", ["runner.py"])
     with pytest.raises(Break):
         runner.main()
