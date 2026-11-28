@@ -21,6 +21,7 @@ from tests._senior_harness_setup_support import (
 
 import setup_hooks  # noqa: E402  (importable once the support module sets sys.path)
 import setup_launch  # noqa: E402
+import setup_state  # noqa: E402
 from setup_common import GitProbeError  # noqa: E402
 
 OBJECTIVE = "Develop the Senior Harness launch-root fallback"
@@ -147,17 +148,26 @@ def _replace_record_in_the_gap(
     assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_quarantined_pending_objective_denies_the_fallback(tmp_path: Path) -> None:
-    """An invalid pending objective keeps the session denied, fallback or not."""
+def test_quarantined_pending_objective_denies_the_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An invalid pending objective keeps the session denied, fallback or not.
+
+    The hook no longer writes a pending record after admission, so the record is
+    planted directly, as one left by an older version would be.
+    """
     env = _tamper_env(tmp_path)
     session = "launch-root-quarantine"
     _admit_in_repo_a(session, env)
     outside = tmp_path / "not-git"
     outside.mkdir()
-    _global_hook(
-        "UserPromptSubmit",
-        {"session_id": session, "cwd": str(outside), "prompt": "Second objective"},
-        env,
+    for key, value in env.items():
+        if key.startswith("SENIOR_HARNESS_"):
+            monkeypatch.setenv(key, value)
+    setup_state._pending_prompt(
+        {"session_id": session, "prompt": "Second objective"},
+        surface="claude", event="UserPromptSubmit",
+        path=setup_state._pending_state_path(session), session_id=session,
     )
     assert _write_tool(session, outside, env).get("permissionDecision") != "deny"
     pending_path = _pending_file(tmp_path)

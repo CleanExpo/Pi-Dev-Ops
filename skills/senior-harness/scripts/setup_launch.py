@@ -54,8 +54,37 @@ def record_launch_root(session_id: str, surface: str, project_root: Path) -> Non
     _write_state(path, record)
 
 
-def clear_launch_root(session_id: str) -> None:
-    _launch_record_path(session_id).unlink(missing_ok=True)
+def clear_launch_root(session_id: str, surface: str) -> None:
+    """Drop this surface's launch-root record. It never deletes a receipt.
+
+    A project's receipt is deleted only by a clear sent inside that project
+    (setup_hooks._handle_session_start), so a clear sent from outside Git or
+    from another project cannot replace that project's primary objective. The
+    receipt left behind cannot lock the session: a later prompt from outside
+    Git finds it (setup_ownership._objective_in_any_project) and is treated as
+    subordinate instead of being frozen as a pending objective.
+
+    A valid record owned by another surface is left untouched; an unreadable or
+    forged record is dropped, as before.
+    """
+    path = _launch_record_path(session_id)
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    except (OSError, json.JSONDecodeError):
+        record = None
+    if isinstance(record, dict):
+        seal = record.get("launch_seal")
+        verified = (
+            isinstance(seal, str)
+            and hmac.compare_digest(seal, _launch_seal(record))
+            and record.get("kind") == LAUNCH_RECORD_KIND
+            and record.get("session_key") == _session_key(session_id)
+        )
+        if verified and record.get("surface") != surface:
+            return
+    path.unlink(missing_ok=True)
 
 
 def _read_launch_record(path: Path, session_id: str, surface: str) -> tuple[Path, str]:

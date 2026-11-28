@@ -151,11 +151,29 @@ def _read_pending_objective(
     return pending
 
 
-def _clear_pending(event: str, path: Path, session_id: str) -> dict[str, Any]:
-    path.unlink(missing_ok=True)
-    # A clear must also stop the launch-root fallback, or the cleared session's
-    # receipt would keep governing writes outside Git, which were denied before.
-    _launch_record_path(session_id).unlink(missing_ok=True)
+def _clear_pending(
+    event: str, path: Path, session_id: str, surface: str
+) -> dict[str, Any]:
+    from setup_launch import clear_launch_root  # setup_launch imports this module
+
+    from setup_ownership import (  # imports this module
+        _objective_in_any_project,
+        discard_unless_owned_elsewhere,
+    )
+
+    discard_unless_owned_elsewhere(path, surface, session_id)
+    # This clear was not sent inside a project, so it stops the launch-root
+    # fallback but leaves every project's receipt: only a clear sent inside a
+    # project replaces that project's primary objective.
+    clear_launch_root(session_id, surface)
+    kept = _objective_in_any_project(session_id, surface)
+    if kept is not None:
+        return _hook_output(
+            event,
+            "Senior Harness cleared the pending objective lock. This session still holds a "
+            f"startup receipt in at least one project, where the primary objective stays frozen: {kept!r}. "
+            "Send the clear inside that project to replace it.",
+        )
     return _hook_output(
         event,
         "Senior Harness cleared the pending objective lock. The next user prompt will become the new primary objective.",
@@ -223,7 +241,7 @@ def _record_pending_objective(
     path = _pending_state_path(session_id)
     if event == "SessionStart" and payload.get("source") == "clear":
         with _state_lock(_session_lock_path(session_id)):
-            return _clear_pending(event, path, session_id)
+            return _clear_pending(event, path, session_id, surface)
     if event == "PreToolUse":
         return _outside_git_tool(payload, event)
     if event != "UserPromptSubmit":
@@ -231,7 +249,12 @@ def _record_pending_objective(
             event,
             "Senior Harness global hook is inactive because this task is outside a Git project. No admission or authority claim was made.",
         )
+    from setup_ownership import _admitted_elsewhere  # imports this module
+
     with _state_lock(_session_lock_path(session_id)):
+        admitted = _admitted_elsewhere(payload, surface=surface, event=event)
+        if admitted is not None:
+            return admitted
         return _pending_prompt(
             payload, surface=surface, event=event, path=path, session_id=session_id
         )

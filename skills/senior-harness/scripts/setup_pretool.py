@@ -48,7 +48,9 @@ def _recover_pending(
         receipt = admit_startup(contract)
         _write_state(state_path, {"receipt": receipt, "first_tool_admitted": False})
         record_launch_root(session_id, surface, project_root)
-        pending_path.unlink(missing_ok=True)
+        from setup_ownership import discard_unless_owned_elsewhere  # imports this module
+
+        discard_unless_owned_elsewhere(pending_path, surface, session_id)
         return True, None
     except SetupError as exc:
         return False, exc

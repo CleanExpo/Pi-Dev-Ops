@@ -10,6 +10,7 @@ from setup_launch import clear_launch_root, launch_root_state
 from setup_pretool import handle_pretool
 from setup_prompt import handle_prompt
 from setup_repository import _git
+from setup_ownership import discard_unless_owned_elsewhere
 from setup_state import _pending_state_path, _session_lock_path, _state_lock, _state_path
 
 
@@ -59,12 +60,12 @@ def _validate_hook_input(payload: Any, surface: str, event: str) -> tuple[str, s
 
 
 def _handle_session_start(
-    payload: dict[str, Any], state_path: Path, pending_path: Path
+    payload: dict[str, Any], state_path: Path, pending_path: Path, surface: str
 ) -> dict[str, Any]:
     if payload.get("source") == "clear":
-        state_path.unlink(missing_ok=True)
-        pending_path.unlink(missing_ok=True)
-        clear_launch_root(payload["session_id"])
+        for path in (state_path, pending_path):
+            discard_unless_owned_elsewhere(path, surface, payload["session_id"])
+        clear_launch_root(payload["session_id"], surface)
         return _hook_output(
             "SessionStart",
             "Senior Harness cleared the prior objective lock, discarding both this project's "
@@ -163,7 +164,7 @@ def handle_hook(
     state_path = _state_path(root, session_id)
     if event == "SessionStart":
         with _state_lock(_session_lock_path(session_id)):
-            return _handle_session_start(payload, state_path, pending_path)
+            return _handle_session_start(payload, state_path, pending_path, surface)
     return handle_prompt(
         payload, project_root=root, surface=surface, session_id=session_id,
         state_path=state_path, pending_path=pending_path, roots=skill_search_roots,
