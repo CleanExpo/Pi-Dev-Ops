@@ -1,0 +1,10 @@
+{
+  "schema": "done/1",
+  "work_id": "w_cda0290ea476",
+  "contract_digest": "df818407b2f52a3bfb4fb2e0d1010b04f4e4c4e23d4d0a8496b499c9c37c668d",
+  "baseline_head": "64bcb18850fa0ba6d838928f3c54507500e7baa2",
+  "identity_key": "fix/senior-harness-pending-after-admission@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/sh-pending-fix",
+  "locked_at_utc": "2026-11-28T09:54:46Z",
+  "criteria_count": 3,
+  "recipe_pins": {}
+}
