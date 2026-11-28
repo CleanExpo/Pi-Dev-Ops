@@ -1,12 +1,12 @@
 """tests/test_no_handwritten_sleep_fake.py: the shared `time.sleep` takes one kind of fake.
 
 RA-8670. `mod.time` is the standard `time` module, so a fake put on its `sleep`
-serves every thread in the process. Nine test files each wrote their own fake
-that raised (eight to end a loop, one to prove nothing slept); a thread left over
-from an earlier test used up one fake's count and main went red. The fix has one
-owner, `mesh_helpers.install_sleep_fake`, whose fake answers only to the thread
-that installed it. This check keeps it the only owner: it reads every Python file
-under `tests/` and `swarm/` and refuses a replacement that is not provably harmless.
+serves every caller in the process. Nine test files each wrote their own raising
+fake; a sleep no test meant to count (another thread, or `subprocess` waiting on
+a child) used up a fake's count and main went red. The fix has one owner,
+`mesh_helpers.install_sleep_fake`, whose fake answers only to the code under
+test. This check keeps it the only owner: it reads every Python file under
+`tests/` and `swarm/` and refuses a replacement that is not provably harmless.
 
 A site is any of:
     f(<x>.time, "sleep", ...)       monkeypatch.setattr, patch.object, setattr
@@ -34,9 +34,9 @@ Named limits, none of them checked here:
   - `asyncio.sleep` fakes, which belong to one event loop, not to every thread;
   - a module that did `from time import sleep` owns that name; patching it is
     not patching the shared one, and is not a site;
-  - a recording fake or mock still records other threads' calls. It cannot
-    hang a loop, but an exact-count assertion on it can fail. Use the helper
-    when the count matters.
+  - a recording fake or mock still records every caller: other threads, and the
+    standard library on the test's own thread. It cannot hang a loop, but an
+    exact-count assertion on it can fail. Use the helper when the count matters.
 """
 from __future__ import annotations
 

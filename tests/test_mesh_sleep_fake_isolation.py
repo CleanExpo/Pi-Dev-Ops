@@ -1,10 +1,18 @@
-"""tests/test_mesh_sleep_fake_isolation.py: a sleep fake belongs to one thread.
+"""tests/test_mesh_sleep_fake_isolation.py: a sleep fake belongs to the code under test.
 
 RA-8670. The mesh runner suites end `main()`'s loop by replacing `time.sleep`
 with a fake that raises `Break`. `runner.time` is the standard `time` module,
-so that fake is the sleep for every thread in the process. On 28/11/2026 a
-thread left behind by an earlier test called it, used up the count, and the
-hold-reporting test failed on main with `assert 2 == 4`.
+so that fake is the sleep for every caller in the process, and two callers that
+are not the loop under test can use up its count:
+
+  - another thread (one left behind by an earlier test);
+  - the standard library on the test's own thread. `Popen.wait(timeout=...)`
+    polls with `time.sleep` while the child is not yet reaped, and the runner
+    waits on a child that way every cycle (`version_gate.local_edits`).
+
+On 28/11/2026 the hold-reporting test failed on main with `assert 2 == 4`. On
+29/11/2026 the second caller failed `test_r2_the_runner_loop_reconciles_on_every_cycle`
+in a full local run, on a fake that was already thread-scoped.
 """
 from __future__ import annotations
 
@@ -154,3 +162,69 @@ def test_on_the_real_time_module_another_thread_really_sleeps(monkeypatch):
     assert calls == [30, 30]
     monkeypatch.undo()
     assert time.sleep is mesh_helpers._REAL_SLEEP
+
+
+# ── the standard library on the owner's thread ───────────────────────────────
+
+STDLIB_FILE = "/opt/python/lib/python3.11/subprocess.py"
+IN_REPO = {
+    "an installed package in a dot folder": ".venv/lib/python3.11/site-packages/pkg/mod.py",
+    "an installed package in a plain folder": "venv/lib/python3.11/site-packages/pkg/mod.py",
+}
+
+
+def _caller_in(filename: str):
+    """A function whose code says it lives in `filename`, as the standard
+    library's own code says of itself. It calls the sleep it is given."""
+    scope: dict = {}
+    exec(compile("def call(sleep, secs):\n    return sleep(secs)\n", filename, "exec"), scope)  # noqa: S102
+    return scope["call"]
+
+
+def test_the_handwritten_pattern_raises_inside_the_standard_library():
+    mod = _stub_module()
+    _handwritten_fake(mod, stop_at=1)
+    with pytest.raises(Break):  # the count is spent, and the library's wait is cut short
+        _caller_in(STDLIB_FILE)(mod.time.sleep, 0.01)
+
+
+@pytest.mark.parametrize("filename", [STDLIB_FILE, "<string>",
+                                      *(str(REPO_ROOT / rel) for rel in IN_REPO.values())],
+                         ids=["the standard library", "no file at all", *IN_REPO])
+def test_the_helper_passes_a_call_from_outside_the_repository_to_the_real_sleep(
+        monkeypatch, passed_through, filename):
+    mod = _stub_module()
+    calls = install_sleep_fake(monkeypatch, mod, lambda calls: True)
+    _caller_in(filename)(mod.time.sleep, 0.01)  # would raise Break if it were counted
+    assert calls == [] and passed_through == [0.01]
+
+
+def test_the_helper_counts_a_call_from_the_repositorys_own_code(monkeypatch, passed_through):
+    mod = _stub_module()
+    calls = install_sleep_fake(monkeypatch, mod, lambda calls: True)
+    with pytest.raises(Break):
+        _caller_in(str(REPO_ROOT / "mesh" / "runner.py"))(mod.time.sleep, 7)
+    assert calls == [7] and passed_through == []
+
+
+def test_on_the_real_time_module_a_timed_wait_on_a_child_is_not_counted(monkeypatch):
+    """The real thing, with no timing in it: the child outlives the first poll
+    by construction, so `Popen.wait(timeout=...)` must call `time.sleep` at
+    least once on this thread. That call ends the child, so the wait returns."""
+    really_sleep = mesh_helpers._REAL_SLEEP
+    child = subprocess.Popen(["sleep", "30"])
+    polls: list = []
+
+    def first_poll_ends_the_child(secs):
+        polls.append(secs)
+        child.terminate()
+        really_sleep(secs)
+
+    monkeypatch.setattr(mesh_helpers, "_REAL_SLEEP", first_poll_ends_the_child)
+    calls = install_sleep_fake(monkeypatch, SimpleNamespace(time=time), lambda calls: True)
+    try:
+        child.wait(timeout=PARENT_LIMIT_S)  # raises Break here if the library's poll is counted
+    finally:
+        child.kill()
+        child.wait()
+    assert polls and calls == []
