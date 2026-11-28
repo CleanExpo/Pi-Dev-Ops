@@ -13,6 +13,7 @@ from tests._senior_harness_setup_support import (
     Path,
     REPO_ROOT,
     _global_hook,
+    _global_hook_result,
     _tamper_env,
 )
 
@@ -20,11 +21,17 @@ OBJECTIVE = "Develop the Senior Harness pending-after-admission guard"
 
 
 def _prompt(session: str, cwd: Path, prompt: str, env: dict[str, str]) -> dict:
-    return _global_hook(
+    """Hook output plus the top-level `decision`, where a prompt refusal is reported.
+
+    The hook-specific block alone never carries `decision`, so a "not blocked"
+    assertion made on it could not fail.
+    """
+    full = _global_hook_result(
         "UserPromptSubmit",
         {"session_id": session, "cwd": str(cwd), "prompt": prompt},
         env,
     )
+    return {**full["hookSpecificOutput"], "decision": full.get("decision")}
 
 
 def _pending_records(tmp_path: Path) -> list[Path]:

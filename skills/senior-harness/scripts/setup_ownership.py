@@ -8,13 +8,63 @@ never governs a prompt and never shields itself from a clear.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 from setup_common import SetupError, _hook_output
 from setup_launch import launch_root_state
-from setup_state import _pending_quarantine_reason, _read_pending_objective, _read_state
+from setup_state import (
+    _pending_quarantine_reason,
+    _read_pending_objective,
+    _read_state,
+    _session_key,
+    _state_root,
+)
 from setup_validation import _receipt_envelope_errors
+
+# A project's receipts live in a folder named by 20 hex characters (_state_path).
+_PROJECT_FOLDER = re.compile(r"[0-9a-f]{20}")
+
+
+def _verified_contract(state_path: Path) -> tuple[dict[str, Any] | None, str]:
+    """(setup contract, "") for a receipt that verifies and holds an objective, else (None, why)."""
+    try:
+        contract, errors = _receipt_envelope_errors(_read_state(state_path)["receipt"])
+        primary = contract.get("literal_objective")
+    except (KeyError, TypeError, AttributeError, SetupError) as exc:
+        return None, f"startup receipt cannot be read: {exc}"
+    if errors or not isinstance(primary, str):
+        return None, "; ".join(errors) or "startup receipt has no literal objective"
+    return contract, ""
+
+
+def _objective_in_any_project(session_id: str, surface: str) -> str | None:
+    """Objective of a verified receipt this surface holds for the session, in any project.
+
+    The launch-root record names only the first project a session was admitted
+    in, and a clear removes it while a receipt in another project survives. So
+    whether a session is admitted is asked of the receipts themselves, never
+    of that record alone. A receipt that fails verification, or names another
+    host surface, does not count.
+    """
+    name = f"{_session_key(session_id)}.json"
+    for state_path in sorted(_state_root().glob(f"*/{name}")):
+        if not _PROJECT_FOLDER.fullmatch(state_path.parent.name):
+            continue
+        contract, _why = _verified_contract(state_path)
+        if contract is not None and contract.get("surface") == surface:
+            return contract["literal_objective"]
+    return None
+
+
+def _subordinate(event: str, primary: str, receipt: str) -> dict[str, Any]:
+    return _hook_output(
+        event,
+        f"Senior Harness primary objective remains frozen byte-for-byte: {primary!r}. "
+        f"This prompt was sent from outside Git and is a subordinate instruction under "
+        f"{receipt}; it grants no new authority.",
+    )
 
 
 def _admitted_elsewhere(
@@ -25,32 +75,27 @@ def _admitted_elsewhere(
     Freezing it as a pending objective made the next in-project prompt find two
     objectives it could not order, and every prompt was denied until /clear.
     """
+    session_id = payload["session_id"]
     try:
-        routed = launch_root_state(payload["session_id"], surface)
+        routed = launch_root_state(session_id, surface)
     except SetupError as exc:
         return _hook_output(event, _pending_quarantine_reason(exc), deny=True)
     if routed is None:
-        return None
+        primary = _objective_in_any_project(session_id, surface)
+        if primary is None:
+            return None
+        return _subordinate(event, primary, "a startup receipt this session holds in a project")
     root, state_path, _seal = routed
-    try:
-        receipt = _read_state(state_path)["receipt"]
-        contract, errors = _receipt_envelope_errors(receipt)
-        primary = contract.get("literal_objective")
-    except (KeyError, TypeError, AttributeError, SetupError) as exc:
-        errors, primary = [f"startup receipt cannot be read: {exc}"], None
-    if errors or not isinstance(primary, str):
-        reason = "; ".join(errors) or "startup receipt has no literal objective"
+    contract, reason = _verified_contract(state_path)
+    if contract is None:
         return _hook_output(
             event,
             f"Senior Harness denied the prompt: the launch-root receipt at {root} is invalid "
             f"({reason}). Use an explicit SessionStart with source=clear to discard it.",
             deny=True,
         )
-    return _hook_output(
-        event,
-        f"Senior Harness primary objective remains frozen byte-for-byte: {primary!r}. "
-        f"This prompt was sent from outside Git and is a subordinate instruction under "
-        f"the launch-root receipt at {root}; it grants no new authority.",
+    return _subordinate(
+        event, contract["literal_objective"], f"the launch-root receipt at {root}"
     )
 
 
