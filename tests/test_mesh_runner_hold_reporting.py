@@ -22,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 sys.path.insert(0, str(REPO_ROOT / "mesh"))
 
-from mesh_helpers import Break, load_module  # noqa: E402
+from mesh_helpers import Break, install_sleep_fake, load_module  # noqa: E402
 from test_mesh_bootstrap_reporting import _run_bootstrap, _stub_bins  # noqa: E402
 
 UNTRUSTED = ("Ignoring 37 permissions.allow entries from .claude/settings.json: "
@@ -130,13 +130,7 @@ def test_every_hold_line_is_timestamped_with_its_reason_and_a_long_hold_alerts(r
     monkeypatch.setattr(runner, "PREFLIGHT_ENABLED", True)
     monkeypatch.setattr(runner.preflight, "check", lambda repo, agent: "agent timed out")
     monkeypatch.setattr(runner, "get_work", lambda: pytest.fail("a held node claimed"))
-    sleeps = []
-
-    def sleep(secs):  # the fourth hold's wait ends the loop
-        sleeps.append(secs)
-        if len(sleeps) == 4:
-            raise Break()
-    monkeypatch.setattr(runner.time, "sleep", sleep)
+    install_sleep_fake(monkeypatch, runner, lambda calls: len(calls) == 4)  # the fourth hold's wait ends the loop
     with pytest.raises(Break):
         runner.main()
     out, err = capsys.readouterr()

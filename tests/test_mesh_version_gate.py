@@ -22,7 +22,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
-from mesh_helpers import Break as _Break, load_module as _load  # noqa: E402
+from mesh_helpers import Break as _Break, install_sleep_fake, load_module as _load  # noqa: E402
 from test_mesh_self_update import commit_preflight, git, origin_and_runtime  # noqa: E402
 
 OLD, NEW = "a" * 40, "b" * 40
@@ -67,14 +67,8 @@ def runner(monkeypatch, tmp_path):
     mod.events = []
     monkeypatch.setattr(mod, "get_work", lambda: mod.events.append("get_work") or [])
     monkeypatch.setattr(mod, "SELF_UPDATE_ENABLED", True)
-    mod.sleeps = []
-
-    def sleep(secs):
-        mod.sleeps.append(secs)
-        if len([s for s in mod.sleeps if s == mod.POLL_INTERVAL]) >= getattr(mod, "polls", 1):
-            raise _Break()
-
-    monkeypatch.setattr(mod.time, "sleep", sleep)
+    mod.sleeps = install_sleep_fake(
+        monkeypatch, mod, lambda calls: calls.count(mod.POLL_INTERVAL) >= getattr(mod, "polls", 1))
     monkeypatch.setattr(sys, "argv", ["runner"])
     return mod
 
@@ -152,13 +146,11 @@ def test_hard_stop_holds_then_resumes_without_exit(runner, monkeypatch):
     runner.HARD_STOP.write_text("stop")
     seen: list[str] = []
 
-    def sleep(secs):
+    def during_the_wait(_secs):
         seen.append(_state(runner)["state"])
         runner.HARD_STOP.unlink(missing_ok=True)     # the person removes the file
-        if len(seen) >= 2:
-            raise _Break()
 
-    monkeypatch.setattr(runner.time, "sleep", sleep)
+    install_sleep_fake(monkeypatch, runner, lambda calls: len(calls) >= 2, each=during_the_wait)
     with pytest.raises(_Break):                       # still looping: it never returned
         runner.main()
     assert seen[0] == "hard_stop"

@@ -31,7 +31,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from mesh_helpers import Break as _Break  # noqa: E402
 from mesh_helpers import SHIPPED, GroupLeaderPid, ImmediateProc as _ImmediateProc  # noqa: E402
-from mesh_helpers import is_issue_read, issue_by_id, load_module as _load  # noqa: E402
+from mesh_helpers import install_sleep_fake, is_issue_read, issue_by_id, load_module as _load  # noqa: E402
 
 
 # ── Fake Supabase enforcing the partial unique index ─────────────────────────
@@ -271,15 +271,7 @@ def runner(monkeypatch, tmp_path):
     # Record every sleep; only the full poll-cycle sleep ends the loop. The
     # idle-path floor sleep (IDLE_RECLAIM_DELAY) is recorded and returns, so
     # tests can assert the loop never re-claims without pausing.
-    sleep_calls: list[float] = []
-
-    def fake_sleep(secs):
-        sleep_calls.append(secs)
-        if secs == mod.POLL_INTERVAL:
-            raise _Break()
-
-    monkeypatch.setattr(mod.time, "sleep", fake_sleep)
-    mod.test_sleep_calls = sleep_calls
+    mod.test_sleep_calls = install_sleep_fake(monkeypatch, mod, lambda calls: calls[-1] == mod.POLL_INTERVAL)
     return mod
 
 
@@ -396,10 +388,7 @@ def test_run_claim_mid_run_hard_stop_releases_claim(runner, monkeypatch):
 
     # HARD_STOP appears only after the run has started (mid-run), simulated by
     # writing it as a side effect of the first poll-interval sleep.
-    def fake_sleep(secs):
-        runner.HARD_STOP.write_text("stop")
-
-    monkeypatch.setattr(runner.time, "sleep", fake_sleep)
+    install_sleep_fake(monkeypatch, runner, each=lambda secs: runner.HARD_STOP.write_text("stop"))
 
     plan = runner.run_claim({"linear_id": "UNI-A"}, dry_run=False)
 
@@ -442,8 +431,7 @@ def test_run_claim_poll_respects_configured_interval(runner, monkeypatch):
     runner._api = server.api
     proc = _FakeAgentProc(running_polls=2)  # exits on the 3rd poll
     monkeypatch.setattr(runner.subprocess, "Popen", lambda *a, **k: proc)
-    sleep_calls: list[float] = []
-    monkeypatch.setattr(runner.time, "sleep", lambda secs: sleep_calls.append(secs))
+    sleep_calls = install_sleep_fake(monkeypatch, runner)
 
     plan = runner.run_claim({"linear_id": "UNI-A"}, dry_run=False)
 

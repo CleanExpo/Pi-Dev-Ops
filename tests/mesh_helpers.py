@@ -15,11 +15,14 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import threading
+import time
 import types
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _REAL_POPEN = __import__("subprocess").Popen  # captured before any test patches it
+_REAL_SLEEP = time.sleep  # likewise: what every thread but a fake's owner still gets
 
 
 def load_module(name: str, rel: str):
@@ -41,6 +44,37 @@ class Break(Exception):
     The loop only reaches its poll sleep once the work queue has drained, so
     arriving here is itself the assertion that it drained rather than spinning.
     """
+
+
+def install_sleep_fake(monkeypatch, mod, stop_when=None, *, each=None) -> list:
+    """Replace `mod.time.sleep` with a fake that belongs to the calling thread.
+
+    `mod.time` is the standard `time` module, so whatever is put there is the
+    sleep for every thread in the process (RA-8670: a thread left over from an
+    earlier test used up a fake's count and main went red). This fake records,
+    and can raise, only for the thread that installed it. Every other thread's
+    call goes to the real `time.sleep`, untouched and uncounted.
+
+    Returns the list of seconds the owner asked to sleep. On each owner call:
+    the seconds are appended, `each(secs)` runs if given, then `Break` is raised
+    if `stop_when(calls)` is true. This is the one place a test may put a fake
+    that raises or keeps state on the shared `time.sleep`;
+    `test_no_handwritten_sleep_fake.py` refuses any other.
+    """
+    owner = threading.get_ident()
+    calls: list = []
+
+    def sleep(secs):
+        if threading.get_ident() != owner:
+            return _REAL_SLEEP(secs)
+        calls.append(secs)
+        if each is not None:
+            each(secs)
+        if stop_when is not None and stop_when(calls):
+            raise Break()
+
+    monkeypatch.setattr(mod.time, "sleep", sleep)
+    return calls
 
 
 class GroupLeaderPid:

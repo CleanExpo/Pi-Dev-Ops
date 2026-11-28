@@ -223,7 +223,7 @@ def _loop(monkeypatch, tmp_path, server):
     `time.sleep` raises on the full poll interval, so reaching it IS the
     assertion that the loop chose to back off rather than re-claim.
     """
-    from mesh_helpers import SHIPPED, Break, ImmediateProc, load_module
+    from mesh_helpers import SHIPPED, Break, ImmediateProc, install_sleep_fake, load_module
     monkeypatch.delenv("MESH_REPO_DIR", raising=False)
     monkeypatch.delenv("MESH_MAX_CLAIMS", raising=False)
     mod = load_module("mesh_runner_agent_count", "mesh/runner.py")
@@ -237,14 +237,7 @@ def _loop(monkeypatch, tmp_path, server):
     monkeypatch.setattr(mod.subprocess, "run", lambda *a, **k: None)
     monkeypatch.setattr(mod, "ship_run", SHIPPED)  # RA-7780: shipped
     monkeypatch.setattr(mod.subprocess, "Popen", lambda *a, **k: ImmediateProc())
-    sleeps: list[float] = []
-
-    def fake_sleep(secs):
-        sleeps.append(secs)
-        if secs == mod.POLL_INTERVAL:
-            raise Break()
-
-    monkeypatch.setattr(mod.time, "sleep", fake_sleep)
+    sleeps = install_sleep_fake(monkeypatch, mod, lambda calls: calls[-1] == mod.POLL_INTERVAL)
     return mod, sleeps, Break
 
 

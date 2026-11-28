@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 from mesh_helpers import Break as _Break  # noqa: E402
-from mesh_helpers import load_module as _load  # noqa: E402
+from mesh_helpers import install_sleep_fake, load_module as _load  # noqa: E402
 
 nh = _load("mesh_node_health_under_test", "mesh/node_health.py")
 
@@ -89,12 +89,7 @@ def runner(monkeypatch, tmp_path):
     monkeypatch.setattr(mod, "get_work", lambda: mod.claims.append(1) or [{"linear_id": "RA-1"}])
     monkeypatch.setattr(mod, "run_claim", lambda claim, dry_run: {
         "linear_id": claim["linear_id"], "state": "failed", "error_code": "runner_exception"})
-
-    def sleep(secs):
-        if secs == mod.POLL_INTERVAL:
-            raise _Break()
-
-    monkeypatch.setattr(mod.time, "sleep", sleep)
+    install_sleep_fake(monkeypatch, mod, lambda calls: calls[-1] == mod.POLL_INTERVAL)
     monkeypatch.setattr(sys, "argv", ["runner"])
     return mod
 

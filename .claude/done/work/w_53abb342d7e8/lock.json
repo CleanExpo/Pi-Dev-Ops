@@ -1,0 +1,12 @@
+{
+  "schema": "done/1",
+  "work_id": "w_53abb342d7e8",
+  "contract_digest": "392906a1f762e651224f2729529ae64b5682e161f1bb697baf413a7cf473a9aa",
+  "baseline_head": "d8d57d834542a71e09de5fea9955e2c64e1e36a3",
+  "identity_key": "fix/ra-8670-thread-scoped-sleep-fake@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/nervous-darwin-b40260",
+  "locked_at_utc": "2026-11-28T15:27:08Z",
+  "criteria_count": 6,
+  "recipe_pins": {
+    "work/w_53abb342d7e8/checks.py": "30a82d0c0f7c546f8ca748dc62d209232a471e1cb4c4abb50060b024b70c2576"
+  }
+}

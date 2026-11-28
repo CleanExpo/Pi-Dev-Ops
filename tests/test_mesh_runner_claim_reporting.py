@@ -44,7 +44,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from mesh_helpers import Break as _Break  # noqa: E402
 from mesh_helpers import SHIPPED, ImmediateProc as _DoneProc  # noqa: E402
-from mesh_helpers import load_module as _load  # noqa: E402
+from mesh_helpers import install_sleep_fake, load_module as _load  # noqa: E402
 
 
 class FakeServer:
@@ -172,12 +172,9 @@ def test_the_runner_does_not_retry_a_repo_missing_ticket_forever(runner, monkeyp
     runner._api = server.api
     monkeypatch.setattr(runner, "MAX_CLAIMS", 6)
 
-    def _sleep(_seconds):
-        """End the loop at its first poll sleep, which it only reaches once the
-        queue has drained — so reaching here IS the assertion that it drained."""
-        raise _Break
-
-    monkeypatch.setattr(runner.time, "sleep", _sleep)
+    # End the loop at its first poll sleep, which it only reaches once the
+    # queue has drained — so reaching it IS the assertion that it drained.
+    install_sleep_fake(monkeypatch, runner, lambda calls: True)
     monkeypatch.setattr(sys, "argv", ["runner"])
 
     with pytest.raises(_Break):

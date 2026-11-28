@@ -75,7 +75,7 @@
 529	6ac53a6a18cf	tests/test_margot_propose_idea.py
 528	3be9e0814960	tests/test_persistent_goals.py
 527	2f12de155db0	scripts/idea_expansion.py
-524	426f53c64ed2	tests/test_mesh_runner_idle_autoclaim.py
+512	9a826b84f4a2	tests/test_mesh_runner_idle_autoclaim.py
 523	27da9bf1fa11	scripts/smoke_test.py
 523	0e56be8304a3	tests/swarm/test_tmux_observer.py
 518	e3996b3c7bba	dashboard/app/api/telegram/route.ts

@@ -6,6 +6,8 @@ import json
 
 import pytest
 
+import scripts.smoke_test_pipeline as smoke
+from mesh_helpers import install_sleep_fake
 from scripts.smoke_pipeline_client import Session, drain_sse
 from scripts.smoke_pipeline_resilience import (
     SESSION_TERMINAL,
@@ -128,10 +130,10 @@ def _health(uptime: int = 200) -> tuple[int, str]:
 
 def test_poll_blocked_is_terminal_not_still_running(monkeypatch):
     """Critic bar 1: poll returns on blocked without sleeping the 770s budget."""
-    monkeypatch.setattr(
-        "scripts.smoke_test_pipeline.time.sleep",
-        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("poll hung on blocked")),
-    )
+    def hung(_secs):
+        raise AssertionError("poll hung on blocked")
+
+    install_sleep_fake(monkeypatch, smoke, each=hung)  # this thread only (RA-8670)
     row = {
         "id": "b72988e2f8f4",
         "status": "blocked",
