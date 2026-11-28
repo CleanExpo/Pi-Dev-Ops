@@ -30,6 +30,22 @@ from tests.test_senior_harness_pending_after_admission import (
 SECOND_OBJECTIVE = "Second project objective"
 
 
+@pytest.fixture(autouse=True)
+def _home_with_this_checkouts_skills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every hook call a temp home that has this checkout's skills installed.
+
+    The second project carries no skills of its own, so a prompt there resolves
+    senior-harness from the home skill folders. With the developer's real home
+    these tests passed only where the skill happened to be installed and failed
+    on GitHub (CI mirror, 29/11/2026). `_tamper_env` copies os.environ, so the
+    hook subprocess sees this home.
+    """
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / ".claude" / "skills").symlink_to(REPO_ROOT / "skills", target_is_directory=True)
+    monkeypatch.setenv("HOME", str(home))
+
+
 def _denied(reply: dict) -> bool:
     return reply.get("permissionDecision") == "deny" or reply.get("decision") == "block"
 
