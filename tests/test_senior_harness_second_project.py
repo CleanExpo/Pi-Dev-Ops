@@ -70,8 +70,29 @@ def test_clear_elsewhere_does_not_relock_the_second_project(
     assert SECOND_OBJECTIVE in back["additionalContext"]
 
 
+def test_clear_in_one_project_keeps_the_other_projects_objective(tmp_path: Path) -> None:
+    """A clear replaces the objective of the project it is sent in, and no other.
+
+    Codex round 5: the clear followed the launch-root record and deleted the
+    first project's receipt, whichever project the clear was sent from.
+    """
+    env = _tamper_env(tmp_path)
+    session = "two-projects-clear-second"
+    second = tmp_path / "second-project"
+    _init_repo(second)
+    for cwd, objective in ((REPO_ROOT, OBJECTIVE), (second, SECOND_OBJECTIVE)):
+        _prompt(session, cwd, objective, env)
+
+    _session_start(session, second, env, "clear")
+    back = _prompt(session, REPO_ROOT, "Back in the first project", env)
+    assert not _denied(back), back
+    assert OBJECTIVE in back["additionalContext"], back
+    fresh = _prompt(session, second, "A new objective for the second project", env)
+    assert "froze the primary objective" in fresh["additionalContext"], fresh
+
+
 def test_clear_after_a_corrupt_launch_record_does_not_relock(tmp_path: Path) -> None:
-    """A clear cannot follow an unreadable record to its receipt, so the receipt stays."""
+    """A clear drops an unreadable launch-root record and leaves the receipt."""
     env = _tamper_env(tmp_path)
     session = "corrupt-launch-record"
     outside = _outside(tmp_path)
@@ -82,6 +103,7 @@ def test_clear_after_a_corrupt_launch_record_does_not_relock(tmp_path: Path) -> 
     assert _denied(_prompt(session, outside, "hello", env)), "a corrupt record is reported"
 
     _session_start(session, outside, env, "clear")
+    assert not records[0].exists(), "the clear left an unreadable launch-root record behind"
     assert not _denied(_prompt(session, outside, "after the clear", env))
     assert _pending_records(tmp_path) == []
     back = _prompt(session, REPO_ROOT, "Back in the project", env)

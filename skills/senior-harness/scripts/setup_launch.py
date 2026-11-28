@@ -55,13 +55,15 @@ def record_launch_root(session_id: str, surface: str, project_root: Path) -> Non
 
 
 def clear_launch_root(session_id: str, surface: str) -> None:
-    """Drop this surface's launch-root record and the receipt it names.
+    """Drop this surface's launch-root record. It never deletes a receipt.
 
-    A clear sent from another cwd (outside Git, or another checkout) otherwise
-    left that receipt in place: the old objective kept governing, and a later
-    pending record collided with it and locked the session. Only a record whose
-    seal verifies for this session AND this host surface is followed, so neither
-    a forged record nor a clear on another surface can delete another receipt.
+    A project's receipt is deleted only by a clear sent inside that project
+    (setup_hooks._handle_session_start), so a clear sent from outside Git or
+    from another project cannot replace that project's primary objective. The
+    receipt left behind cannot lock the session: a later prompt from outside
+    Git finds it (setup_ownership._objective_in_any_project) and is treated as
+    subordinate instead of being frozen as a pending objective.
+
     A valid record owned by another surface is left untouched; an unreadable or
     forged record is dropped, as before.
     """
@@ -74,7 +76,6 @@ def clear_launch_root(session_id: str, surface: str) -> None:
         record = None
     if isinstance(record, dict):
         seal = record.get("launch_seal")
-        root = record.get("launch_root")
         verified = (
             isinstance(seal, str)
             and hmac.compare_digest(seal, _launch_seal(record))
@@ -83,10 +84,6 @@ def clear_launch_root(session_id: str, surface: str) -> None:
         )
         if verified and record.get("surface") != surface:
             return
-        if verified and isinstance(root, str) and Path(root).is_absolute():
-            from setup_ownership import discard_unless_owned_elsewhere  # imports this module
-
-            discard_unless_owned_elsewhere(_state_path(Path(root), session_id), surface, session_id)
     path.unlink(missing_ok=True)
 
 

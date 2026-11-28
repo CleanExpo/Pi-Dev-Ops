@@ -156,13 +156,24 @@ def _clear_pending(
 ) -> dict[str, Any]:
     from setup_launch import clear_launch_root  # setup_launch imports this module
 
-    from setup_ownership import discard_unless_owned_elsewhere  # imports this module
+    from setup_ownership import (  # imports this module
+        _objective_in_any_project,
+        discard_unless_owned_elsewhere,
+    )
 
     discard_unless_owned_elsewhere(path, surface, session_id)
-    # A clear must also stop the launch-root fallback and discard the receipt it
-    # names, or the cleared objective keeps governing and later collides with
-    # the next pending record.
+    # This clear was not sent inside a project, so it stops the launch-root
+    # fallback but leaves every project's receipt: only a clear sent inside a
+    # project replaces that project's primary objective.
     clear_launch_root(session_id, surface)
+    kept = _objective_in_any_project(session_id, surface)
+    if kept is not None:
+        return _hook_output(
+            event,
+            "Senior Harness cleared the pending objective lock. This session still holds a "
+            f"startup receipt in at least one project, where the primary objective stays frozen: {kept!r}. "
+            "Send the clear inside that project to replace it.",
+        )
     return _hook_output(
         event,
         "Senior Harness cleared the pending objective lock. The next user prompt will become the new primary objective.",

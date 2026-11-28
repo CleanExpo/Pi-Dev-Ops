@@ -77,28 +77,34 @@ def _session_start(session: str, cwd: Path, env: dict[str, str], source: str) ->
     )
 
 
-def test_clear_from_outside_git_discards_the_launch_root_receipt(
+def test_clear_from_outside_git_keeps_the_project_objective(
     tmp_path: Path,
 ) -> None:
-    """A clear sent from outside Git must not leave the old receipt to collide with.
+    """A clear sent from outside Git never replaces a project's primary objective.
 
-    Before, the clear dropped the launch-root record but kept the receipt, so the
-    next outside-Git prompt froze as pending and the next in-repo prompt found
-    both records and denied every prompt -- today's lockout by another route.
+    Codex round 5: an earlier version of this fix let that clear delete the
+    project's receipt, so the next prompt in the project became a new primary
+    objective, which the hook never allowed before. The receipt stays, the clear
+    reply names the objective that is still frozen, and because the receipt
+    answers "is this session admitted" the next outside-Git prompt is
+    subordinate and freezes nothing, so the lockout does not come back either.
     """
     env = _tamper_env(tmp_path)
     session = "clear-outside-git"
     _prompt(session, REPO_ROOT, OBJECTIVE, env)
     outside = tmp_path / "not-git"
     outside.mkdir()
-    _session_start(session, outside, env, "clear")
+    cleared = _session_start(session, outside, env, "clear")
+    assert OBJECTIVE in cleared["additionalContext"], cleared
 
-    _prompt(session, outside, "New objective after clear", env)
-    back_home = _prompt(session, REPO_ROOT, "Continue the new objective", env)
+    note = _prompt(session, outside, "Replacement objective", env)
+    assert note.get("decision") != "block", note
+    assert _pending_records(tmp_path) == []
+    back_home = _prompt(session, REPO_ROOT, "Continue the work", env)
     assert back_home.get("decision") != "block", back_home
     assert back_home.get("permissionDecision") != "deny", back_home
-    assert "New objective after clear" in back_home["additionalContext"]
-    assert OBJECTIVE not in back_home["additionalContext"]
+    assert OBJECTIVE in back_home["additionalContext"]
+    assert "Replacement objective" not in back_home["additionalContext"]
 
 
 def test_unsealed_receipt_at_launch_root_is_not_trusted(tmp_path: Path) -> None:

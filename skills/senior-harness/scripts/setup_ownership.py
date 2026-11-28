@@ -91,7 +91,8 @@ def _admitted_elsewhere(
         return _hook_output(
             event,
             f"Senior Harness denied the prompt: the launch-root receipt at {root} is invalid "
-            f"({reason}). Use an explicit SessionStart with source=clear to discard it.",
+            f"({reason}). An explicit SessionStart with source=clear sent inside that project "
+            f"discards it; one sent from here stops this session being routed to it.",
             deny=True,
         )
     return _subordinate(

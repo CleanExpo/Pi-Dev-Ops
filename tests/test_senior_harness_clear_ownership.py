@@ -27,46 +27,40 @@ def test_clear_on_another_surface_keeps_this_surface_receipt(tmp_path: Path) -> 
     Codex review of aabf94f72: the launch-root delete checked the seal and session
     key but not the surface, so a Codex clear wiped a Claude session's receipt.
     """
-    import json
-    import subprocess
-    import sys
-
-    from tests._senior_harness_setup_support import SCRIPT_DIR
-
     env = _tamper_env(tmp_path)
     session = "shared-session-id"
     _prompt(session, REPO_ROOT, OBJECTIVE, env)
-    receipts = [
-        p for p in (tmp_path / "state").rglob("*.json")
-        if "pending-project" not in p.parts and "launch-root" not in p.parts
-        and OBJECTIVE in p.read_text(encoding="utf-8")
-    ]
+    receipts = _receipt_files(tmp_path, OBJECTIVE)
     assert len(receipts) == 1, receipts
+    launch_records = list((tmp_path / "state" / "launch-root").glob("*.json"))
+    assert len(launch_records) == 1, launch_records
     outside = tmp_path / "not-git"
     outside.mkdir()
-    subprocess.run(
-        [sys.executable, str(SCRIPT_DIR / "setup_driver.py"), "hook", "--surface", "codex",
-         "--event", "SessionStart", "--allow-non-git"],
-        input=json.dumps({"session_id": session, "cwd": str(outside),
-                          "hook_event_name": "SessionStart", "source": "clear"}),
-        text=True, capture_output=True, env=env, check=False,
-    )
+    _hook_on("codex", "SessionStart",
+             {"session_id": session, "cwd": str(outside), "source": "clear"}, env)
     assert receipts[0].is_file(), "a codex clear deleted the claude receipt"
+    assert launch_records[0].is_file(), "a codex clear deleted the claude launch-root record"
 
 
-def _hook_on(surface: str, event: str, payload: dict, env: dict[str, str]) -> None:
+def _hook_on(surface: str, event: str, payload: dict, env: dict[str, str]) -> dict:
+    """Run the hook on a named surface. A hook that crashes fails the test.
+
+    Codex round 5: with check=False a crashed hook left every record untouched,
+    so a "the record survived" assertion passed without the hook having run.
+    """
     import json
     import subprocess
     import sys
 
     from tests._senior_harness_setup_support import SCRIPT_DIR
 
-    subprocess.run(
+    result = subprocess.run(
         [sys.executable, str(SCRIPT_DIR / "setup_driver.py"), "hook", "--surface", surface,
          "--event", event, "--allow-non-git"],
         input=json.dumps({**payload, "hook_event_name": event}),
-        text=True, capture_output=True, env=env, check=False,
+        text=True, capture_output=True, env=env, check=True,
     )
+    return json.loads(result.stdout)
 
 
 def _receipt_files(tmp_path: Path, text: str) -> list[Path]:
@@ -216,3 +210,35 @@ def test_only_the_ownership_function_deletes_session_records() -> None:
                 found.add((source.name, receiver))
     assert found, "the scan found no unlink at all, so it is not reading the scripts"
     assert found <= _ALLOWED_UNLINKS, sorted(found - _ALLOWED_UNLINKS)
+
+
+# Every call of the one deleter, by (file, first argument). Exact strings, no patterns.
+# A project's receipt is deleted in exactly one place: setup_hooks, the clear sent
+# inside that project (its loop covers this project's receipt and the pending
+# record). The other three pass a pending record only.
+_ALLOWED_DELETER_CALLS = {
+    ("setup_hooks.py", "path"),
+    ("setup_pretool.py", "pending_path"),
+    ("setup_prompt.py", "pending_path"),
+    ("setup_state.py", "path"),
+}
+
+
+def test_a_receipt_is_deleted_only_by_a_clear_inside_its_own_project() -> None:
+    """Codex round 5: the launch-root clear deleted another cwd's receipt.
+
+    That let a clear sent from outside Git, or from a second project, replace a
+    project's primary objective. The launch-root clear no longer calls the
+    deleter at all, and any new call site fails here until it is reviewed.
+    """
+    import ast
+
+    from tests._senior_harness_setup_support import SCRIPT_DIR
+
+    found = set()
+    for source in sorted(SCRIPT_DIR.glob("setup_*.py")):
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Call) and node.args
+                    and ast.unparse(node.func).endswith("discard_unless_owned_elsewhere")):
+                found.add((source.name, ast.unparse(node.args[0])))
+    assert found == _ALLOWED_DELETER_CALLS, sorted(found ^ _ALLOWED_DELETER_CALLS)
