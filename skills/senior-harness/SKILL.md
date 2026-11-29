@@ -36,8 +36,8 @@ leave the three roots on different control stacks.
 
 A link that already resolves to another copy is live, so the installer refuses (exit `3`) to move
 it and names both copies. Find out why it points there first. `--move-live-links` allows the move,
-but never away from a Git checkout with uncommitted changes, from a copy its checkout ignores, or
-from a checkout Git cannot inspect.
+but never away from a Git checkout with uncommitted changes, from a copy its checkout ignores,
+from a checkout with files hidden from `git status`, or from one Git cannot inspect.
 
 This aligns `senior-harness`, `model-router`, and `unlazy` under `~/.codex/skills`,
 `~/.claude/skills`, and `~/.agents/skills`. Codex and Claude have lifecycle-hook adapters; the

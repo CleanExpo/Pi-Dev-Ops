@@ -161,11 +161,24 @@ def _ignored(live: Path, home: Path) -> None:
     _git(home, live, "commit", "-qm", "ignore the skill")
 
 
+def _assume_unchanged(live: Path, home: Path) -> None:
+    _git(home, live, "update-index", "--assume-unchanged", "skills/senior-harness/SKILL.md")
+    _modify(live, home)
+
+
+def _skip_worktree(live: Path, home: Path) -> None:
+    _git(home, live, "update-index", "--skip-worktree", "skills/senior-harness/SKILL.md")
+    _modify(live, home)
+
+
 def _broken(live: Path, home: Path) -> None:
     (live / ".git" / "HEAD").unlink()
 
 
-@pytest.mark.parametrize("unsafe", [_modify, _stage, _untracked, _elsewhere, _ignored, _broken])
+@pytest.mark.parametrize(
+    "unsafe",
+    [_modify, _stage, _untracked, _elsewhere, _ignored, _assume_unchanged, _skip_worktree, _broken],
+)
 @pytest.mark.parametrize("mode", [(), ("--dry-run",)])
 def test_the_flag_never_moves_off_a_copy_with_work_git_cannot_vouch_for(
     home: Path, live: Path, unsafe, mode: tuple[str, ...]

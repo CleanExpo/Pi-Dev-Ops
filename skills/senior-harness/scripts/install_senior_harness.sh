@@ -148,7 +148,7 @@ physical_path() {
 # A link that resolves to something other than its source is live: some session may be
 # running that copy. Dead links and other spellings of the source have nothing to lose.
 refuse_moving_live_link() {
-  local link="$1" source="$2" current wanted folder changes ignored=0
+  local link="$1" source="$2" current wanted folder top tracked changes ignored=0
   [[ -L "$link" && -e "$link" ]] || return 0
   current="$(physical_path "$link")" && wanted="$(physical_path "$source")" || {
     echo "ERROR: cannot resolve $link, so the copy it uses cannot be checked" >&2
@@ -168,7 +168,7 @@ refuse_moving_live_link() {
     echo "ERROR: git is unavailable, so $current cannot be checked for uncommitted work" >&2
     exit 3
   }
-  if ! git -C "$folder" rev-parse --show-toplevel >/dev/null 2>&1; then
+  if ! top="$(git -C "$folder" rev-parse --show-toplevel 2>/dev/null)"; then
     has_enclosing_git_marker "$folder" || return 0
     echo "ERROR: git could not inspect the checkout that contains $current, so uncommitted work there cannot be ruled out" >&2
     exit 3
@@ -177,6 +177,16 @@ refuse_moving_live_link() {
   git -C "$folder" check-ignore -q -- "$current" || ignored=$?
   if [[ $ignored -ne 1 ]]; then
     echo "ERROR: refusing to move $link: git cannot vouch for $current (ignored by its checkout, or not inspectable)" >&2
+    exit 3
+  fi
+  # Status never looks at a file flagged assume-unchanged (lower-case tag) or
+  # skip-worktree (S), so an edit to one is invisible to it.
+  tracked="$(git -C "$top" ls-files -v)" || {
+    echo "ERROR: git could not list the checkout that contains $current" >&2
+    exit 3
+  }
+  if LC_ALL=C grep -q '^[a-zS] ' <<<"$tracked"; then
+    echo "ERROR: refusing to move $link: the checkout that contains $current hides files from git status (assume-unchanged or skip-worktree)" >&2
     exit 3
   fi
   # The whole checkout, not the skill folder: the control stack imports from outside it.
