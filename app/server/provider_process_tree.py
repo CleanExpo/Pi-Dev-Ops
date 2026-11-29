@@ -7,10 +7,12 @@ logged as a warning; an unreadable list is never treated as an empty one. A proc
 identified by pid, start time and command together, so a reused pid is never signalled.
 """
 from __future__ import annotations
+import ctypes
 import logging
 import os
 import signal
 import subprocess
+import sys
 import time
 
 PS = "/bin/ps"
@@ -68,7 +70,7 @@ def pipe_holders(fds, timeout_s: float) -> dict[int, str] | None:
 
     A child that calls setsid() and outlives the CLI is no longer a descendant by parent link,
     but it still holds the call's stdout/stderr, found by the pipe's identity (/proc on Linux,
-    lsof on macOS). When the process list cannot be read, a holder is returned with an empty
+    libproc on macOS, lsof if libproc cannot answer). When the process list cannot be read, a holder is returned with an empty
     identity. It is never signalled (its pid may already belong to another process); the warning
     names it instead.
     """
@@ -82,10 +84,79 @@ def pipe_holders(fds, timeout_s: float) -> dict[int, str] | None:
 
 
 def _holder_pids(fds, timeout_s: float, me: int) -> set[int] | None:
-    """Pids holding our pipes: /proc where the kernel provides it (Linux), else lsof (macOS)."""
+    """Pids holding our pipes: /proc on Linux; on macOS libproc, then lsof in the time left."""
     if os.path.isdir("/proc/self/fd"):
         return _proc_holders(fds, timeout_s, me)
-    return _lsof_holders(fds, timeout_s, me)
+    end = time.monotonic() + timeout_s
+    if sys.platform == "darwin":
+        pids = _libproc_holders(fds, timeout_s, me)
+        if pids is not None:
+            return pids
+    return _lsof_holders(fds, end - time.monotonic(), me)
+
+
+# <sys/proc_info.h> and <libproc.h> on macOS
+_UID_ONLY, _LIST_FDS, _FD_PIPE, _PIPE_INFO = 4, 1, 6, 6
+_MAX_PIDS = 32768
+
+
+class _FdInfo(ctypes.Structure):
+    _fields_ = [("fd", ctypes.c_int32), ("type", ctypes.c_uint32)]
+
+
+class _PipeFdInfo(ctypes.Structure):
+    _fields_ = [("fileinfo", ctypes.c_byte * 24), ("stat", ctypes.c_byte * 136),
+                ("handle", ctypes.c_uint64), ("peer", ctypes.c_uint64),
+                ("status", ctypes.c_int32), ("reserved", ctypes.c_int32)]
+
+
+def _libproc():
+    lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+    lib.proc_listpids.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int]
+    lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    lib.proc_pidfdinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+    return lib
+
+
+def _pipe_ends(lib, pid: int) -> dict[int, tuple[int, int]]:
+    """fd -> (handle, peer handle) of every pipe pid has open; empty when it exited or is not ours to read."""
+    need = lib.proc_pidinfo(pid, _LIST_FDS, 0, None, 0)
+    if need <= 0:
+        return {}
+    buf = (_FdInfo * (need // ctypes.sizeof(_FdInfo) + 64))()  # room for files opened meanwhile
+    got = lib.proc_pidinfo(pid, _LIST_FDS, 0, buf, ctypes.sizeof(buf))
+    ends = {}
+    for item in buf[:max(0, got) // ctypes.sizeof(_FdInfo)]:
+        info = _PipeFdInfo()
+        size = ctypes.sizeof(info)
+        if item.type == _FD_PIPE and lib.proc_pidfdinfo(pid, item.fd, _PIPE_INFO, ctypes.byref(info), size) == size:
+            ends[item.fd] = (info.handle, info.peer)
+    return ends
+
+
+def _libproc_holders(fds, timeout_s: float, me: int) -> set[int] | None:
+    """macOS: read in-process in about 10 ms, so a busy machine cannot time it out; None when unreadable.
+
+    The lsof scan answers the same question but takes 2 to 3 s on a loaded Mac (RA-8681).
+    """
+    deadline = time.monotonic() + max(0.05, timeout_s)
+    try:
+        lib = _libproc()
+        own = _pipe_ends(lib, me)
+        buf = (ctypes.c_int32 * _MAX_PIDS)()
+        got = lib.proc_listpids(_UID_ONLY, os.getuid(), buf, ctypes.sizeof(buf))
+    except (OSError, AttributeError):
+        return None
+    if not fds or any(fd not in own for fd in fds) or not 0 < got < ctypes.sizeof(buf):
+        return None
+    ends = {end for fd in fds for end in own[fd] if end}
+    pids = set()
+    for pid in buf[:got // ctypes.sizeof(ctypes.c_int32)]:
+        if time.monotonic() > deadline:
+            return None
+        if pid > 0 and pid != me and any(peer in ends for _, peer in _pipe_ends(lib, pid).values()):
+            pids.add(pid)
+    return pids
 
 
 def _proc_holders(fds, timeout_s: float, me: int) -> set[int] | None:
