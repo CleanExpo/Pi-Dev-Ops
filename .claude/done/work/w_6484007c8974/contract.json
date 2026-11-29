@@ -1,0 +1,26 @@
+{
+  "schema": "done/1",
+  "work_id": "w_6484007c8974",
+  "version": 2,
+  "supersedes": "w_c90eff56d25d",
+  "goal": "RA-8681: unfreeze exactly app/server/provider_process_tree.py and lower the frozen floor from 90 to 89",
+  "created_at_utc": "2026-11-29T19:56:50Z",
+  "identity_key": "ra-8681-unfreeze-process-tree@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/process-tree-flake",
+  "baseline_observed": {
+    "head": "ba8678c834dcef12db8b9437ede7bcbdf6634d41",
+    "branch": "ra-8681-unfreeze-process-tree",
+    "dirty_count": 2
+  },
+  "criteria": [
+    {
+      "id": "FLOOR",
+      "text": "exactly 89 files stay frozen: floor 89 passes and floor 90 fails",
+      "recipe": "python3 scripts/check_frozen_paths.py --verify-manifest --min-files 89 && ! python3 scripts/check_frozen_paths.py --verify-manifest --min-files 90"
+    },
+    {
+      "id": "DIFF",
+      "text": "the change touches no frozen path",
+      "recipe": "python3 scripts/check_frozen_paths.py --base origin/main --head HEAD"
+    }
+  ]
+}

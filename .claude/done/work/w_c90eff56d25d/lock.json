@@ -1,0 +1,10 @@
+{
+  "schema": "done/1",
+  "work_id": "w_c90eff56d25d",
+  "contract_digest": "4d4b1879d3442dfd1156e7de7f3da223f68fd708ade1e093322dd4ec8a406081",
+  "baseline_head": "ba8678c834dcef12db8b9437ede7bcbdf6634d41",
+  "identity_key": "ra-8681-unfreeze-process-tree@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/process-tree-flake",
+  "locked_at_utc": "2026-11-29T19:56:37Z",
+  "criteria_count": 2,
+  "recipe_pins": {}
+}
