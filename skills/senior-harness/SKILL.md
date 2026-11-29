@@ -34,6 +34,11 @@ Add `--dry-run` to print the exact link plan without changing anything. The inst
 replace a real directory and rolls every link back if any root fails, so a partial install cannot
 leave the three roots on different control stacks.
 
+A link that already resolves to another copy is live, so the installer refuses (exit `3`) to move
+it and names both copies. Find out why it points there first. `--move-live-links` allows the move,
+but never away from a Git checkout with uncommitted changes, from a copy its checkout ignores, or
+from a checkout Git cannot inspect.
+
 This aligns `senior-harness`, `model-router`, and `unlazy` under `~/.codex/skills`,
 `~/.claude/skills`, and `~/.agents/skills`. Codex and Claude have lifecycle-hook adapters; the
 Agents root is discovery-only unless its host separately proves a lifecycle adapter.
