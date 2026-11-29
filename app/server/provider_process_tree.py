@@ -15,8 +15,11 @@ import subprocess
 import sys
 import time
 
+from .provider_process_pipes import UID_ONLY as _UID_ONLY, libproc as _libproc, pipe_ends as _pipe_ends
+
 PS = "/bin/ps"
 LSOF = "/usr/sbin/lsof"
+_MAX_PIDS = 32768
 _log = logging.getLogger(__name__)
 
 
@@ -72,15 +75,24 @@ def pipe_holders(fds, timeout_s: float) -> dict[int, str] | None:
     but it still holds the call's stdout/stderr, found by the pipe's identity (/proc on Linux,
     libproc on macOS, lsof if libproc cannot answer). When the process list cannot be read, a holder is returned with an empty
     identity. It is never signalled (its pid may already belong to another process); the warning
-    names it instead.
+    names it instead. The list is read before and after the search, and a holder whose start time
+    is not the same in both gets an empty identity too: its pid was reused, or it started meanwhile.
     """
-    pids = _holder_pids(fds, timeout_s, os.getpid())
+    end = time.monotonic() + timeout_s
+    before = ps_table(timeout_s)
+    pids = _holder_pids(fds, end - time.monotonic(), os.getpid())
     if pids is None:
         return None
-    table = ps_table(timeout_s)
-    if table is None:
+    after = ps_table(end - time.monotonic())
+    if before is None or after is None:
         return dict.fromkeys(pids, "")
-    return {pid: table[pid][2] for pid in pids if pid in table}
+    return {pid: after[pid][2] if pid in before and _started(before[pid]) == _started(after[pid]) else ""
+            for pid in pids if pid in after}
+
+
+def _started(row: tuple[int, str, str]) -> str:
+    """The start time alone: an exec changes the command but not the process."""
+    return row[2].split(" | ", 1)[0]
 
 
 def _holder_pids(fds, timeout_s: float, me: int) -> set[int] | None:
@@ -93,45 +105,6 @@ def _holder_pids(fds, timeout_s: float, me: int) -> set[int] | None:
         if pids is not None:
             return pids
     return _lsof_holders(fds, end - time.monotonic(), me)
-
-
-# <sys/proc_info.h> and <libproc.h> on macOS
-_UID_ONLY, _LIST_FDS, _FD_PIPE, _PIPE_INFO = 4, 1, 6, 6
-_MAX_PIDS = 32768
-
-
-class _FdInfo(ctypes.Structure):
-    _fields_ = [("fd", ctypes.c_int32), ("type", ctypes.c_uint32)]
-
-
-class _PipeFdInfo(ctypes.Structure):
-    _fields_ = [("fileinfo", ctypes.c_byte * 24), ("stat", ctypes.c_byte * 136),
-                ("handle", ctypes.c_uint64), ("peer", ctypes.c_uint64),
-                ("status", ctypes.c_int32), ("reserved", ctypes.c_int32)]
-
-
-def _libproc():
-    lib = ctypes.CDLL("/usr/lib/libproc.dylib")
-    lib.proc_listpids.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_int]
-    lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
-    lib.proc_pidfdinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
-    return lib
-
-
-def _pipe_ends(lib, pid: int) -> dict[int, tuple[int, int]]:
-    """fd -> (handle, peer handle) of every pipe pid has open; empty when it exited or is not ours to read."""
-    need = lib.proc_pidinfo(pid, _LIST_FDS, 0, None, 0)
-    if need <= 0:
-        return {}
-    buf = (_FdInfo * (need // ctypes.sizeof(_FdInfo) + 64))()  # room for files opened meanwhile
-    got = lib.proc_pidinfo(pid, _LIST_FDS, 0, buf, ctypes.sizeof(buf))
-    ends = {}
-    for item in buf[:max(0, got) // ctypes.sizeof(_FdInfo)]:
-        info = _PipeFdInfo()
-        size = ctypes.sizeof(info)
-        if item.type == _FD_PIPE and lib.proc_pidfdinfo(pid, item.fd, _PIPE_INFO, ctypes.byref(info), size) == size:
-            ends[item.fd] = (info.handle, info.peer)
-    return ends
 
 
 def _libproc_holders(fds, timeout_s: float, me: int) -> set[int] | None:
@@ -147,14 +120,19 @@ def _libproc_holders(fds, timeout_s: float, me: int) -> set[int] | None:
         got = lib.proc_listpids(_UID_ONLY, os.getuid(), buf, ctypes.sizeof(buf))
     except (OSError, AttributeError):
         return None
-    if not fds or any(fd not in own for fd in fds) or not 0 < got < ctypes.sizeof(buf):
+    if not fds or own is None or any(fd not in own for fd in fds) or not 0 < got < ctypes.sizeof(buf):
         return None
     ends = {end for fd in fds for end in own[fd] if end}
     pids = set()
     for pid in buf[:got // ctypes.sizeof(ctypes.c_int32)]:
         if time.monotonic() > deadline:
             return None
-        if pid > 0 and pid != me and any(peer in ends for _, peer in _pipe_ends(lib, pid).values()):
+        if pid <= 0 or pid == me:
+            continue
+        theirs = _pipe_ends(lib, pid)
+        if theirs is None:
+            return None
+        if any(peer in ends for _, peer in theirs.values()):
             pids.add(pid)
     return pids
 
@@ -187,23 +165,25 @@ def _proc_holders(fds, timeout_s: float, me: int) -> set[int] | None:
 
 def _lsof_holders(fds, timeout_s: float, me: int) -> set[int] | None:
     """macOS: holders found by the pipe's address through lsof; None when lsof failed."""
-    ends = set()
+    ends, deadline = set(), time.monotonic() + max(0.05, timeout_s)
     for fd in fds:
-        own = _lsof(["-a", "-p", str(me), "-d", str(fd)], timeout_s)
+        own = _lsof(["-a", "-p", str(me), "-d", str(fd)], deadline - time.monotonic())
         if own is None:
             return None
         ends |= {v for _, kind, v in own if kind in ("d", "n->")}
-    rows = _lsof(["-u", str(os.getuid())], timeout_s)
+    rows = _lsof(["-u", str(os.getuid())], deadline - time.monotonic())
     if rows is None or not ends:
         return None
     return {pid for pid, kind, v in rows if pid != me and v in ends}
 
 
 def _lsof(args, timeout_s: float) -> list[tuple[int, str, str]] | None:
-    """(pid, 'd' or 'n->', pipe address) rows from lsof -F pdn; None when lsof failed."""
+    """(pid, 'd' or 'n->', pipe address) rows from lsof -F pdn; None when lsof failed or no time is left."""
+    if timeout_s <= 0:
+        return None
     try:
         res = subprocess.run([LSOF, "-nP", *args, "-F", "pdn"], capture_output=True, text=True,
-                             timeout=max(0.05, timeout_s), check=False)
+                             timeout=timeout_s, check=False)
     except (OSError, subprocess.SubprocessError):
         return None
     if res.returncode not in (0, 1) or not res.stdout:
