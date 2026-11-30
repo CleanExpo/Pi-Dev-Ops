@@ -1,0 +1,10 @@
+{
+  "schema": "done/1",
+  "work_id": "w_3f882bcf0874",
+  "contract_digest": "ec9a0cfa5b47ba675f95d5304bee34309be79f8ca3020827e745c5026d59f64b",
+  "baseline_head": "a3f11d3aa73d97688247cca54948e7a825207b68",
+  "identity_key": "ra-8732-smoke-newer-revision@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/ra-8732",
+  "locked_at_utc": "2026-11-30T10:06:16Z",
+  "criteria_count": 4,
+  "recipe_pins": {}
+}

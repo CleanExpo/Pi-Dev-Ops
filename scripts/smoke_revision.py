@@ -3,6 +3,24 @@ import argparse
 import os
 import sys
 
+if __package__:
+    from .deployment_ancestry import newer_on_main
+else:
+    from deployment_ancestry import newer_on_main
+
+
+def _accept_newer(args):
+    """The newer-commit check when --accept-newer was given, else None (exact match only)."""
+    if not args.accept_newer:
+        return None
+    return newer_on_main(args.accept_newer, os.environ.get("GITHUB_TOKEN", ""))
+
+
+def _report_newer(args, revision) -> None:
+    if revision != args.expected_sha.lower():
+        print(f"Production has moved on to {revision}, which contains {args.expected_sha}; "
+              "the checks below run against it.")
+
 
 def parse_backend_args():
     _PROD_URL = "https://pi-dev-ops-production.up.railway.app"
@@ -20,6 +38,9 @@ def parse_backend_args():
                         help="Full deployed git SHA; required for production smoke")
     parser.add_argument("--deployment-timeout", type=float, default=180,
                         help="Seconds to wait for the expected deployment")
+    parser.add_argument("--accept-newer", default="", metavar="OWNER/REPO",
+                        help="Also accept a newer commit on this repository's main that contains "
+                             "the expected one (RA-8732); reads GITHUB_TOKEN")
     args = parser.parse_args()
 
     # --target=prod overrides --url and flags prod mode (skips local FS checks)
@@ -40,6 +61,9 @@ def parse_e2e_args():
     parser.add_argument("--expected-sha", default=os.environ.get("EXPECTED_SHA", ""),
                         help="Full git SHA required for both deployed runtimes")
     parser.add_argument("--deployment-timeout", type=float, default=180)
+    parser.add_argument("--accept-newer", default="", metavar="OWNER/REPO",
+                        help="Also accept a newer commit on this repository's main that contains "
+                             "the expected one (RA-8732); reads GITHUB_TOKEN")
     return parser.parse_args()
 
 
@@ -52,32 +76,38 @@ def verify_backend_revision(get, args, wait_for_revision) -> bool:
         revision = wait_for_revision(
             lambda: get("/health", headers=headers),
             args.expected_sha, timeout=args.deployment_timeout,
+            accept_newer=_accept_newer(args),
         )
     except (ValueError, TimeoutError) as exc:
         print(f"FATAL: {exc}", file=sys.stderr)
         return False
+    _report_newer(args, revision)
     print(f"Verified backend deployment revision: {revision}")
     return True
 
 
 def verify_e2e_revisions(session, args, wait_for_revision) -> bool:
-    try:
-        frontend_revision = wait_for_revision(
-            lambda: session.request("GET", "/api/revision", timeout=10,
+    def wait(path, expected, accept_newer=None):
+        return wait_for_revision(
+            lambda: session.request("GET", path, timeout=10,
                                     extra_headers={"Cache-Control": "no-cache"}),
-            args.expected_sha, timeout=args.deployment_timeout,
+            expected, timeout=args.deployment_timeout, accept_newer=accept_newer,
         )
+
+    try:
+        accept_newer = _accept_newer(args)
+        frontend_revision = wait("/api/revision", args.expected_sha, accept_newer)
         if not session.login(args.password):
             print("[fatal] Login failed before backend revision verification", file=sys.stderr)
             return False
-        backend_revision = wait_for_revision(
-            lambda: session.request("GET", "/api/pi-ceo/health", timeout=10,
-                                    extra_headers={"Cache-Control": "no-cache"}),
-            args.expected_sha, timeout=args.deployment_timeout,
-        )
+        backend_revision = wait("/api/pi-ceo/health", frontend_revision, accept_newer)
+        if backend_revision != frontend_revision:
+            # Both runtimes must be on one revision before any surface is checked.
+            frontend_revision = wait("/api/revision", backend_revision)
     except (ValueError, TimeoutError) as exc:
         print(f"[fatal] {exc}", file=sys.stderr)
         return False
+    _report_newer(args, backend_revision)
     print(f"Verified deployment revisions: frontend={frontend_revision} backend={backend_revision}")
 
     return True
