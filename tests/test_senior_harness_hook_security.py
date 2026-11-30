@@ -234,13 +234,8 @@ def test_competing_first_prompts_publish_exactly_one_primary_objective(
     assert primary in {"objective A", "objective B"}
 
 
-@pytest.mark.parametrize("order", ["outside first", "inside first", "together"])
-def test_outside_and_inside_git_prompts_cannot_discard_each_other(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, order: str
-) -> None:
-    """Whichever prompt is second is answered by name and leaves nothing pending (RA-8298)."""
-    monkeypatch.setenv("SENIOR_HARNESS_STATE_DIR", str(tmp_path / "state"))
-    session_id = "cross-path-first"
+def _cross_path_answers(session_id: str, order: str) -> tuple[str, str]:
+    """Send one prompt from outside Git and one from inside; return both answers in that order."""
     barrier = threading.Barrier(2 if order == "together" else 1)
 
     def outside() -> dict:
@@ -261,6 +256,17 @@ def test_outside_and_inside_git_prompts_cannot_discard_each_other(
     with ThreadPoolExecutor(max_workers=2 if order == "together" else 1) as pool:
         answers = dict(zip(calls, pool.map(lambda function: function(), calls)))
     said = {f: a["hookSpecificOutput"]["additionalContext"] for f, a in answers.items()}
+    return said[outside], said[inside]
+
+
+@pytest.mark.parametrize("order", ["outside first", "inside first", "together"])
+def test_outside_and_inside_git_prompts_cannot_discard_each_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, order: str
+) -> None:
+    """Whichever prompt is second is answered by name and leaves nothing pending (RA-8298)."""
+    monkeypatch.setenv("SENIOR_HARNESS_STATE_DIR", str(tmp_path / "state"))
+    session_id = "cross-path-first"
+    outside, inside = _cross_path_answers(session_id, order)
     state_path = setup_driver._state_path(REPO_ROOT.resolve(), session_id)
     primary = json.loads(state_path.read_text(encoding="utf-8"))["receipt"][
         "setup_contract"
@@ -269,10 +275,10 @@ def test_outside_and_inside_git_prompts_cannot_discard_each_other(
     assert order in {"together", f"{winner} first"}
     assert primary == f"{winner} objective"
     if winner == "outside":
-        assert "froze a pending primary objective outside Git: 'outside objective'" in said[outside]
-        assert "recovered the pending and bound the primary objective: 'outside objective'" in said[inside]
+        assert "froze a pending primary objective outside Git: 'outside objective'" in outside
+        assert "recovered the pending and bound the primary objective: 'outside objective'" in inside
     else:
-        assert "froze the primary objective: 'inside objective'" in said[inside]
-        assert "remains frozen byte-for-byte: 'inside objective'" in said[outside]
-        assert "sent from outside Git and is a subordinate instruction" in said[outside]
+        assert "froze the primary objective: 'inside objective'" in inside
+        assert "remains frozen byte-for-byte: 'inside objective'" in outside
+        assert "sent from outside Git and is a subordinate instruction" in outside
     assert not setup_driver._pending_state_path(session_id).exists()
