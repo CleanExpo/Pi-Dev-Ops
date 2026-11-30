@@ -31,15 +31,19 @@ def strip_fences(text: str) -> str:
     return text.strip().lstrip("```json").lstrip("```").rstrip("```").strip()
 
 
-def parse_plan_json(text: str) -> tuple[bool, object, ValueError | None]:
-    """(parsed?, value, error). A JSON ``null`` reply is parsed, not failed."""
+def parse_plan_json(text: str) -> tuple[bool, object, Exception | None]:
+    """(parsed?, value, error). A JSON ``null`` reply is parsed, not failed.
+
+    Catches every Exception, as the old inline parse did: a reply nested deep
+    enough to raise RecursionError must block the plan, not escape it.
+    """
     try:
         return True, json.loads(strip_fences(text)), None
-    except ValueError as exc:
+    except Exception as exc:
         return False, None, exc
 
 
-def text_near_error(text: str, exc: ValueError) -> str:
+def text_near_error(text: str, exc: Exception) -> str:
     """The parsed text either side of the error position, marked ``<<HERE>>``."""
     clean = strip_fences(text)
     pos = getattr(exc, "pos", None)
@@ -49,13 +53,13 @@ def text_near_error(text: str, exc: ValueError) -> str:
     return clean[start:pos] + "<<HERE>>" + clean[pos:pos + ERROR_WINDOW_CHARS]
 
 
-def _log_parse_failure(label: str, text: str, exc: ValueError) -> None:
+def _log_parse_failure(label: str, text: str, exc: Exception) -> None:
     # %r keeps the excerpt on one log line; Railway splits a raw newline.
     _log.warning("RA-1026: plan JSON parse failed (%s): %s — near error: %r",
                  label, exc, text_near_error(text, exc))
 
 
-def build_json_repair_prompt(bad_reply: str, exc: ValueError) -> str:
+def build_json_repair_prompt(bad_reply: str, exc: Exception) -> str:
     reply = bad_reply
     if len(reply) > REPAIR_REPLY_MAX_CHARS:
         reply = reply[:REPAIR_REPLY_MAX_CHARS] + "\n[... truncated ...]"
@@ -70,7 +74,7 @@ def build_json_repair_prompt(bad_reply: str, exc: ValueError) -> str:
     )
 
 
-async def _ask_for_repair(plan_text: str, exc: ValueError, ask_again: AskAgain) -> str | None:
+async def _ask_for_repair(plan_text: str, exc: Exception, ask_again: AskAgain) -> str | None:
     try:
         rc, text = await ask_again(build_json_repair_prompt(plan_text, exc))
     except Exception as err:  # timeout or SDK failure; CancelledError still propagates

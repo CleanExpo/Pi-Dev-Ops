@@ -123,6 +123,17 @@ async def test_reask_that_raises_still_blocks(tmp_path, exc) -> None:
 
 
 @pytest.mark.asyncio
+async def test_deeply_nested_reply_blocks_instead_of_raising(tmp_path) -> None:
+    """json.loads raises RecursionError, not ValueError, on very deep nesting.
+    The old inline parse caught Exception and blocked; so must the new one."""
+    deep = "[" * 100_000 + "]" * 100_000
+    accepted, session, sdk = await _run_plan(tmp_path, [(0, deep, None), (0, deep, None)])
+    assert accepted is False
+    assert BLOCK_REASON in session.error
+    assert sdk.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_repaired_plan_below_the_floor_is_still_blocked(tmp_path) -> None:
     accepted, session, _ = await _run_plan(
         tmp_path, [(0, _unescaped_quote_plan(), None), (0, _plan(confidence=0.4), None)],
