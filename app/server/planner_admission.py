@@ -159,6 +159,108 @@ def instantiate_agent_options(option_cls: type, opts: dict):
     return option_cls(**opts)
 
 
+# RA-7593: `_phase_plan` used to send `spec[:3000]`. `build_structured_brief`
+# puts the workflow template, skills, lessons and intent files BEFORE the
+# ticket, and past episodes are prepended in front of that. On the default
+# "detailed" tier the ticket started at character 4,000-5,500, so the planner
+# never saw it, guessed, and reported 35-40% confidence. The ticket now goes
+# first and whole; the rest of the spec follows, bounded.
+BRIEF_START_MARKER = "--- USER BRIEF ---"
+BRIEF_END_MARKER = "--- END BRIEF ---"
+PLANNER_BRIEF_MAX_CHARS = 8000
+PLANNER_CONTEXT_MAX_CHARS = 2500
+_TRUNCATED = "\n[... truncated ...]"
+
+
+def _cap(text: str, limit: int) -> str:
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    return text[:limit].rstrip() + _TRUNCATED
+
+
+def _ticket_from_markers(spec: str) -> tuple[str, str]:
+    """Fallback when the raw ticket is not supplied: read the brief markers.
+
+    The ticket is the text between the LAST start marker and the end marker
+    after it: past episodes are prepended to the spec and may quote older
+    briefs. A spec without the markers is the ticket itself, no context.
+    """
+    start = spec.rfind(BRIEF_START_MARKER)
+    end = spec.find(BRIEF_END_MARKER, start + 1) if start >= 0 else -1
+    if start < 0 or end < 0:
+        return spec, ""
+    return spec[start + len(BRIEF_START_MARKER):end], (
+        spec[:start] + spec[end + len(BRIEF_END_MARKER):]
+    )
+
+
+def planner_brief_sections(spec: str, ticket: str | None = None) -> tuple[str, str]:
+    """Return ``(ticket_brief, build_context)`` for the planner prompt.
+
+    Pass the raw ``ticket`` whenever the caller has it: a ticket may quote the
+    brief markers itself, and parsing them back out would cut it in half. Its
+    ``build_structured_brief`` block is then removed from the context verbatim.
+    """
+    spec = spec or ""
+    if ticket is None:
+        brief, context = _ticket_from_markers(spec)
+    else:
+        block = f"{BRIEF_START_MARKER}\n{ticket}\n{BRIEF_END_MARKER}"
+        head, found, tail = spec.rpartition(block)
+        brief, context = ticket, (head + tail) if found else spec
+    return _cap(brief, PLANNER_BRIEF_MAX_CHARS), _cap(context, PLANNER_CONTEXT_MAX_CHARS)
+
+
+_PLAN_OUTPUT_RULES = (
+    "Output this JSON shape EXACTLY (no markdown fences):\n"
+    "{\n"
+    '  "units": [\n'
+    "    {\n"
+    '      "id": 1,\n'
+    '      "title": "...",\n'
+    '      "files": ["path/to/file.py"],\n'
+    '      "test_scenarios": ["happy path: ...", "edge case: ..."],\n'
+    '      "is_behavioral": true\n'
+    "    }\n"
+    "  ],\n"
+    '  "confidence": 0.0,\n'
+    '  "risk_notes": "..."\n'
+    "}\n\n"
+    "Rules:\n"
+    "- 3-8 units maximum.\n"
+    "- Be specific about file paths: use paths the ticket names, otherwise "
+    "the repo context.\n"
+    "- For non-behavioral units (config, scaffolding, docs) set "
+    "is_behavioral: false and omit test_scenarios.\n"
+    "- confidence is 0.0-1.0 (your certainty this plan fully covers the brief).\n"
+    "- If the brief is ambiguous, STILL produce a plan — make reasonable "
+    "assumptions, record them in risk_notes, and lower confidence. DO NOT "
+    "ask for clarification. DO NOT output any text outside the JSON object.\n"
+    "- Your very first character MUST be `{` and your very last character "
+    "MUST be `}`. Anything else is a hard failure."
+)
+
+
+def build_planning_prompt(
+    spec: str, repo_context_snippet: str, ticket: str | None = None,
+) -> str:
+    """JSON-only planner prompt. The ticket is always first and complete."""
+    brief, context = planner_brief_sections(spec, ticket)
+    context_block = (
+        f"Build context (workflow and conventions; may be truncated):\n{context}\n\n"
+        if context else ""
+    )
+    return (
+        "You are a planning agent. Your ONLY output is a JSON object — no prose, "
+        "no questions, no markdown, no explanation.\n\n"
+        f"Ticket brief (the work to plan):\n{brief}\n\n"
+        f"{context_block}"
+        f"Repo context: {repo_context_snippet or 'not available'}\n\n"
+        f"{_PLAN_OUTPUT_RULES}"
+    )
+
+
 def sdk_failure_detail(rc: int, text: str) -> str:
     """Human-readable plan-block reason, including swallowed SDK errors."""
     extra = (text or "").strip()

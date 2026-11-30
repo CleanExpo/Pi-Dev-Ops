@@ -45,6 +45,7 @@ from .session_recorder import record_episode, retrieve_similar_episodes, format_
 from .session_finish import finish_after_push
 from .session_model import em, mark_terminal
 from .planner_admission import (
+    build_planning_prompt,
     plan_below_confidence_floor,
     plan_timeouts,
     sdk_failure_detail,
@@ -720,6 +721,10 @@ def _validate_plan_data(plan_data: object, *, intent: str = "") -> tuple[float, 
         return None, None, "planner confidence must be a finite value between 0.0 and 1.0"
     blocked = plan_below_confidence_floor(confidence, intent)
     if blocked:
+        # RA-7593: say WHY the planner was unsure, so a low score is diagnosable.
+        notes = plan_data.get("risk_notes")
+        if isinstance(notes, str) and notes.strip():
+            blocked += f" (planner risk notes: {notes.strip()[:300]})"
         return None, None, blocked
     if smoke_admitted_below_product_floor(confidence, intent):
         _log.info("RA-7546: smoke plan admitted at %.0f%% (product floor 70%%)", confidence * 100)
@@ -744,7 +749,9 @@ def _validate_plan_data(plan_data: object, *, intent: str = "") -> tuple[float, 
     return confidence, units, risk_notes
 
 
-async def _phase_plan(session, spec: str, resume_from: str, intent: str = "") -> bool:
+async def _phase_plan(
+    session, spec: str, resume_from: str, intent: str = "", ticket: str | None = None,
+) -> bool:
     """RA-1026 — Lightweight Haiku planning phase between sandbox and generator.
 
     Converts the structured brief into a JSON implementation plan with up to 8
@@ -790,41 +797,10 @@ async def _phase_plan(session, spec: str, resume_from: str, intent: str = "") ->
         except Exception:
             pass
 
-    # RA-1177 — prompt hardening. Sonnet (smarter than Haiku) was responding
-    # with prose clarification questions when the brief seemed ambiguous,
-    # producing empty JSON that broke the plan phase. Hardened rules below
-    # force assumption-based output regardless of brief quality.
-    planning_prompt = (
-        "You are a planning agent. Your ONLY output is a JSON object — no prose, "
-        "no questions, no markdown, no explanation.\n\n"
-        f"Brief:\n{spec[:3000]}\n\n"
-        f"Repo context: {repo_context_snippet or 'not available'}\n\n"
-        "Output this JSON shape EXACTLY (no markdown fences):\n"
-        "{\n"
-        '  "units": [\n'
-        "    {\n"
-        '      "id": 1,\n'
-        '      "title": "...",\n'
-        '      "files": ["path/to/file.py"],\n'
-        '      "test_scenarios": ["happy path: ...", "edge case: ..."],\n'
-        '      "is_behavioral": true\n'
-        "    }\n"
-        "  ],\n"
-        '  "confidence": 0.0,\n'
-        '  "risk_notes": "..."\n'
-        "}\n\n"
-        "Rules:\n"
-        "- 3-8 units maximum.\n"
-        "- Be specific about file paths based on the repo context.\n"
-        "- For non-behavioral units (config, scaffolding, docs) set "
-        "is_behavioral: false and omit test_scenarios.\n"
-        "- confidence is 0.0-1.0 (your certainty this plan fully covers the brief).\n"
-        "- If the brief is ambiguous, STILL produce a plan — make reasonable "
-        "assumptions, record them in risk_notes, and lower confidence. DO NOT "
-        "ask for clarification. DO NOT output any text outside the JSON object.\n"
-        "- Your very first character MUST be `{` and your very last character "
-        "MUST be `}`. Anything else is a hard failure."
-    )
+    # RA-1177 prompt hardening (JSON only, assume rather than ask) lives in
+    # build_planning_prompt. RA-7593: the ticket goes first and whole; the old
+    # `spec[:3000]` cut it off on every detailed/advanced product spec.
+    planning_prompt = build_planning_prompt(spec, repo_context_snippet, ticket)
 
     try:
         rc, plan_text, _ = await asyncio.wait_for(
@@ -1810,7 +1786,7 @@ async def run_build(session, brief="", model="sonnet", intent="", resume_from=""
     em(session, "system", f"  Task memory prepared: .pi-ceo/{session.id}/")
 
     # RA-1026 — structured planning phase (haiku) before generator
-    if not await _phase_plan(session, spec, resume_from, intent=resolved_intent):
+    if not await _phase_plan(session, spec, resume_from, intent=resolved_intent, ticket=brief):
         _sync_linear_on_completion(session)
         return
     if session.plan:
