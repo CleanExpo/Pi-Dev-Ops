@@ -394,6 +394,8 @@ jobs:
     needs: [lint, file-length, python, frontend, frontend-tests, secrets-scan]
     # Only fire on pushes to main — not on PRs (we don't smoke prod on every PR)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -404,11 +406,16 @@ jobs:
         with:
           python-version: "3.12"
 
+      # RA-8732: a second merge seconds later moves production past this commit.
+      # --accept-newer runs every check against that newer main commit instead.
       - name: Run smoke test against production
-        run: python scripts/smoke_test.py --target=prod --emit-metrics --expected-sha "$EXPECTED_SHA"
+        run: >-
+          python scripts/smoke_test.py --target=prod --emit-metrics
+          --expected-sha "$EXPECTED_SHA" --accept-newer "$GITHUB_REPOSITORY"
         env:
           TAO_PASSWORD: ${{ secrets.TAO_PROD_PASSWORD }}
           EXPECTED_SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Upload smoke test metrics
         if: always()

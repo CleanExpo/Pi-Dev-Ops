@@ -11,7 +11,8 @@
 #   - vertical:   exercises the full build-lifecycle SSE flow
 #
 # Triggers:
-#   - push to main (wait until both runtimes report this exact commit)
+#   - push to main (wait until both runtimes report this commit, or one newer
+#     main commit that contains it: RA-8732)
 #   - manual workflow_dispatch for on-demand verification
 
 name: Smoke Test E2E (production)
@@ -52,7 +53,9 @@ jobs:
           DASHBOARD_URL:      https://pi-dev-ops.vercel.app
           DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
           EXPECTED_SHA:       ${{ github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/smoke_test_e2e.py \
             --mode "${{ github.event.inputs.mode || 'full' }}" \
-            --expected-sha "$EXPECTED_SHA"
+            --expected-sha "$EXPECTED_SHA" \
+            --accept-newer "$GITHUB_REPOSITORY"
