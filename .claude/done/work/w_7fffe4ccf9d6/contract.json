@@ -1,0 +1,27 @@
+{
+  "schema": "done/1",
+  "work_id": "w_7fffe4ccf9d6",
+  "version": 1,
+  "supersedes": null,
+  "goal": "RA-8681: a stop on a busy Mac finds and ends the escaped child",
+  "created_at_utc": "2026-11-29T19:57:36Z",
+  "identity_key": "ra-8681-process-tree-fix@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/ra-8681-fix",
+  "baseline_observed": {
+    "head": "cbcdb5aa796112d17edc8dae439e5195510d90c8",
+    "branch": "ra-8681-process-tree-fix",
+    "dirty_count": 0
+  },
+  "criteria": [
+    {
+      "id": "TESTS",
+      "text": "both process-tree test files pass",
+      "recipe": "\"/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.venv/bin/python\" -m pytest -q -p no:cacheprovider tests/test_provider_process_tree.py tests/test_provider_execution_stop.py"
+    },
+    {
+      "id": "LOAD",
+      "text": "escaped-child test passes 20 of 20 under 40 busy processes",
+      "recipe": "\"/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.venv/bin/python\" /Users/phillmcgurk/session-handoffs/2026-11-30-ra-8681-process-tree/load.py 40 20 tests/test_provider_process_tree.py -k escaped_child | grep -q 'passed 20 of 20'",
+      "timeout": 600
+    }
+  ]
+}

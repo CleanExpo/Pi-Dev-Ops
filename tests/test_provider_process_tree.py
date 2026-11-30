@@ -1,6 +1,8 @@
 """UNI-3306: a stop leaves nothing running, even when the process list is unreadable or the CLI already exited."""
+import itertools
 import os
 import subprocess
+import sys
 import threading
 import time
 
@@ -86,6 +88,154 @@ def test_escaped_child_of_a_cli_that_already_exited_is_still_stopped(tmp_path, m
     finally:
         if _alive(escaped):
             os.kill(escaped, 9)
+
+
+_mac_only = pytest.mark.skipif(sys.platform != "darwin", reason="libproc is macOS")
+
+
+@_mac_only
+def test_escaped_child_is_stopped_when_lsof_is_too_slow_to_answer(tmp_path, monkeypatch, caplog):
+    """RA-8681: on a busy Mac lsof overran its time slice and the child was left running."""
+    from app.server import provider_process_tree as tree
+    slow = tmp_path / "lsof"
+    slow.write_text("#!/bin/sh\nexec sleep 30\n")
+    slow.chmod(0o755)
+    monkeypatch.setattr(tree, "LSOF", str(slow))
+    test_escaped_child_of_a_cli_that_already_exited_is_still_stopped(tmp_path, monkeypatch, caplog)
+    assert not [r for r in caplog.records if "could not be read" in r.getMessage()]
+
+
+@_mac_only
+def test_libproc_finds_the_same_holder_as_lsof():
+    from app.server import provider_process_tree as tree
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        fds = [child.stdout.fileno(), child.stderr.fileno()]
+        found = tree._libproc_holders(fds, 30, os.getpid())
+        assert found is not None and child.pid in found
+        assert found == tree._lsof_holders(fds, 30, os.getpid())
+    finally:
+        child.kill()
+        child.communicate()
+
+
+@_mac_only
+def test_libproc_reads_as_unreadable_not_empty(monkeypatch):
+    from app.server import provider_process_tree as tree
+    r, w = os.pipe()
+    try:
+        assert tree._libproc_holders([r], 5, os.getpid()) == set(), "control: nobody else holds this pipe"
+        assert tree._libproc_holders([r, 99999], 5, os.getpid()) is None, "an fd we cannot identify"
+        monkeypatch.setattr(tree, "_MAX_PIDS", 1)
+        assert tree._libproc_holders([r], 5, os.getpid()) is None, "a truncated process list"
+        monkeypatch.undo()
+        ticks = itertools.count()
+        monkeypatch.setattr(tree.time, "monotonic", lambda: float(next(ticks)))
+        assert tree._libproc_holders([r], 0.5, os.getpid()) is None, "a scan that ran out of time"
+        monkeypatch.undo()
+
+        def no_library():
+            raise OSError("libproc is missing")
+        monkeypatch.setattr(tree, "_libproc", no_library)
+        assert tree._libproc_holders([r], 5, os.getpid()) is None
+    finally:
+        os.close(r)
+        os.close(w)
+
+
+def test_lsof_is_asked_when_libproc_cannot_answer(monkeypatch):
+    from app.server import provider_process_tree as tree
+    asked = []
+    monkeypatch.setattr(tree.os.path, "isdir", lambda p: False)
+    monkeypatch.setattr(tree.sys, "platform", "darwin")
+    monkeypatch.setattr(tree, "_libproc_holders", lambda fds, t, me: None)
+    monkeypatch.setattr(tree, "_lsof_holders", lambda fds, t, me: asked.append(t) or {4242})
+    assert tree._holder_pids([1], 0.75, 1) == {4242}
+    assert asked and asked[0] <= 0.75, "the fallback must share the caller's time slice"
+
+
+def test_warning_names_every_process_recorded_before_the_read_failed(monkeypatch, caplog):
+    from app.server import provider_process_tree as tree
+    monkeypatch.setattr(tree, "_holder_pids", lambda fds, t, me: None)
+    monkeypatch.setattr(tree, "ps_table", lambda t: None)
+    known = {4243: "Sun Nov  8 14:00:01 2026 | worker-a", 4244: "Sun Nov  8 14:00:02 2026 | worker-b"}
+    with caplog.at_level("WARNING", logger=tree.__name__):
+        tree.stop_tree(_Proc(), known, budget_s=0.5, grace_s=0.1, fds=[1])
+    warnings = " ".join(r.getMessage() for r in caplog.records)
+    assert "could not be read" in warnings
+    assert "process 4243: " in warnings and "process 4244: " in warnings and "worker-b" in warnings
+
+
+def _rows(**started):
+    """A process list holding pid 4242, started at the given time, running the given command."""
+    return {4242: (1, "S", f"{started['at']} | {started['cmd']}")}
+
+
+@pytest.mark.parametrize("before, after, signalled", [
+    (_rows(at="Sun Nov  8 14:00:01 2026", cmd="child"), _rows(at="Sun Nov  8 14:09:59 2026", cmd="unrelated"), False),
+    ({}, _rows(at="Sun Nov  8 14:09:59 2026", cmd="unrelated"), False),
+    (_rows(at="Sun Nov  8 14:00:01 2026", cmd="stub"), _rows(at="Sun Nov  8 14:00:01 2026", cmd="exec-ed"), True),
+], ids=["pid-reused", "started-meanwhile", "same-process-after-exec"])
+def test_holder_is_signalled_only_if_it_is_the_process_that_was_searched(
+        before, after, signalled, monkeypatch, caplog):
+    from app.server import provider_process_tree as tree
+    scanned = []
+    monkeypatch.setattr(tree, "_holder_pids", lambda fds, t, me: scanned.append(1) or {4242})
+    monkeypatch.setattr(tree, "ps_table", lambda t: {1: (0, "S", "boot | init"), **(after if scanned else before)})
+    killed = []
+    monkeypatch.setattr(tree, "kill_pid", lambda pid, sig: killed.append(pid))
+    with caplog.at_level("WARNING", logger=tree.__name__):
+        tree.stop_tree(_Proc(), {}, budget_s=0.5, grace_s=0.1, fds=[1])
+    assert (4242 in killed) is signalled
+    assert "process 4242" in caplog.text, "a holder still running must be named"
+
+
+class _GrowingLib:
+    """A libproc whose only other process opens more files between the size call and the read."""
+
+    def __init__(self, tree, fds_open):
+        self.tree, self.fds_open = tree, fds_open
+
+    def proc_listpids(self, kind, uid, buf, size):
+        buf[0] = 4242
+        return 4
+
+    def proc_pidinfo(self, pid, flavor, arg, buf, size):
+        if buf is None:
+            return 8
+        count = 1 if pid != 4242 else min(self.fds_open, size // 8)
+        for i in range(count):
+            buf[i].fd, buf[i].type = (3, 6) if pid != 4242 else (i, 6 if i == self.fds_open - 1 else 1)
+        return count * 8
+
+    def proc_pidfdinfo(self, pid, fd, flavor, ref, size):
+        info = ref._obj
+        info.handle, info.peer = (1, 2) if pid != 4242 else (2, 1)
+        return size
+
+
+@pytest.mark.parametrize("fds_open, expected", [(66, {4242}), (10 ** 6, None)], ids=["grew-once", "kept-growing"])
+def test_file_list_that_outgrew_the_buffer_is_never_read_as_empty(fds_open, expected, monkeypatch):
+    from app.server import provider_process_tree as tree
+    monkeypatch.setattr(tree, "_libproc", lambda: _GrowingLib(tree, fds_open))
+    assert tree._libproc_holders([3], 5, 1) == expected
+
+
+def test_lsof_fallback_shares_one_deadline(tmp_path, monkeypatch):
+    from app.server import provider_process_tree as tree
+    given = []
+
+    def slow_lsof(args, timeout_s):
+        given.append(timeout_s)
+        time.sleep(0.1)
+        return [(1, "d", "0xabc")]
+
+    monkeypatch.setattr(tree, "_lsof", slow_lsof)
+    tree._lsof_holders([1, 2], 0.5, 1)
+    assert given[0] <= 0.5 and given[1] <= 0.4 and given[2] <= 0.3, given
+    monkeypatch.undo()
+    assert tree._lsof(["-u", "0"], 0) is None and tree._lsof(["-u", "0"], -1) is None
 
 
 class _Proc:

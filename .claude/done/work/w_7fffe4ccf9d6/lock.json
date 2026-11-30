@@ -1,0 +1,10 @@
+{
+  "schema": "done/1",
+  "work_id": "w_7fffe4ccf9d6",
+  "contract_digest": "39105ec0316eadab7a4581e28c2e41ef403fc4ec3e7efa9eec854a328ce3aee2",
+  "baseline_head": "cbcdb5aa796112d17edc8dae439e5195510d90c8",
+  "identity_key": "ra-8681-process-tree-fix@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/ra-8681-fix",
+  "locked_at_utc": "2026-11-29T19:57:38Z",
+  "criteria_count": 2,
+  "recipe_pins": {}
+}
