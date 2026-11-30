@@ -1,0 +1,12 @@
+{
+  "schema": "done/1",
+  "work_id": "w_8702536315bf",
+  "contract_digest": "9c0b06a7173f31d12fe8996c5a490d2e7c910b1a0f7445d1f4ad7c8eb209191a",
+  "baseline_head": "ba8678c834dcef12db8b9437ede7bcbdf6634d41",
+  "identity_key": "ra-8715-installer-live-link-guard@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/ra-8715-installer-live-link-guard",
+  "locked_at_utc": "2026-11-29T20:46:20Z",
+  "criteria_count": 5,
+  "recipe_pins": {
+    "work/w_8702536315bf/expected-files.txt": "ae1317555480e0c7e4c4c0adaffd5c24786704a1fa09492c00bee0b38628ab43"
+  }
+}

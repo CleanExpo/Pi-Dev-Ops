@@ -247,7 +247,7 @@ def test_installer_relinks_a_stale_skill_symlink(tmp_path: Path) -> None:
     (home / ".codex" / "skills").mkdir(parents=True)
     (home / ".codex" / "skills" / "senior-harness").symlink_to(stale_target)
 
-    result = _run_installer(home)
+    result = _run_installer(home, "--move-live-links")
     assert result.returncode == 0, result.stderr
     assert "UPDATE  " in result.stdout
     assert Path(os.readlink(home / ".codex" / "skills" / "senior-harness")) == (

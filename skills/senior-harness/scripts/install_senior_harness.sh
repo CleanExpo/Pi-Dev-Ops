@@ -14,16 +14,23 @@
 # the slots are symlinks) and must not track copies of them. Otherwise a pull there
 # can re-vendor, overwrite or delete what this installer links, so preflight
 # refuses any slot that an enclosing Git checkout tracks or does not ignore.
+#
+# Live links (RA-8715): a link that resolves to another copy is in use, so it is only
+# moved with --move-live-links, and never away from a Git checkout whose uncommitted
+# work cannot be ruled out. Twice, a run from a second checkout silently took a fix
+# out of use that existed only as uncommitted files in the linked copy.
 set -euo pipefail
 
 DRY_RUN=0
 ENTRY_ONLY=0
+MOVE_LIVE_LINKS=0
 while (($#)); do
   case "$1" in
     --dry-run|-n) DRY_RUN=1 ;;
     --entry-only) ENTRY_ONLY=1 ;;
+    --move-live-links) MOVE_LIVE_LINKS=1 ;;
     --help|-h)
-      echo "Usage: install_senior_harness.sh [--dry-run] [--entry-only]"
+      echo "Usage: install_senior_harness.sh [--dry-run] [--entry-only] [--move-live-links]"
       exit 0
       ;;
     *) echo "ERROR: unknown option: $1" >&2; exit 2 ;;
@@ -51,21 +58,6 @@ done
   echo "ERROR: required entry launcher is missing or not executable: $ENTRY_SOURCE" >&2
   exit 2
 }
-
-if [[ $ENTRY_ONLY -eq 1 ]]; then
-  if [[ ! -L "$ENTRY_TARGET" && -e "$ENTRY_TARGET" ]]; then
-    echo "ERROR: refusing to replace real path: $ENTRY_TARGET" >&2
-    exit 3
-  fi
-  if [[ $DRY_RUN -eq 1 ]]; then
-    echo "ENTRY_ONLY $ENTRY_TARGET -> $ENTRY_SOURCE"
-    exit 0
-  fi
-  mkdir -p -- "$(dirname "$ENTRY_TARGET")"
-  ln -sfn -- "$ENTRY_SOURCE" "$ENTRY_TARGET"
-  echo "Senior Harness entry launcher installed: $ENTRY_TARGET"
-  exit 0
-fi
 
 # A slot inside a Git checkout belongs to that checkout unless the checkout
 # ignores it. Git is asked from the nearest existing ancestor, so a checkout whose
@@ -137,6 +129,94 @@ refuse_checkout_owned_slot() {
   fi
 }
 
+physical_path() {
+  # The physical path an existing link, file or folder resolves to.
+  local path="$1" next
+  if [[ -d "$path" ]]; then
+    (cd -P -- "$path" && pwd -P)
+    return
+  fi
+  while [[ -L "$path" ]]; do
+    next="$(readlink "$path")" || return 1
+    [[ "$next" == /* ]] || next="$(dirname -- "$path")/$next"
+    path="$next"
+  done
+  next="$(cd -P -- "$(dirname -- "$path")" && pwd -P)" || return 1
+  printf '%s/%s\n' "$next" "$(basename -- "$path")"
+}
+
+# A link that resolves to something other than its source is live: some session may be
+# running that copy. Dead links and other spellings of the source have nothing to lose.
+refuse_moving_live_link() {
+  local link="$1" source="$2" current wanted folder top tracked changes ignored=0
+  [[ -L "$link" && -e "$link" ]] || return 0
+  current="$(physical_path "$link")" && wanted="$(physical_path "$source")" || {
+    echo "ERROR: cannot resolve $link, so the copy it uses cannot be checked" >&2
+    exit 3
+  }
+  [[ "$current" == "$wanted" ]] && return 0
+  if [[ $MOVE_LIVE_LINKS -eq 0 ]]; then
+    echo "ERROR: refusing to move the live link $link" >&2
+    echo "       from $current" >&2
+    echo "       to   $wanted" >&2
+    echo "       Find out why it points there, then rerun with --move-live-links if it should move." >&2
+    exit 3
+  fi
+  folder="$current"
+  [[ -d "$folder" ]] || folder="$(dirname -- "$folder")"
+  command -v git >/dev/null 2>&1 || {
+    echo "ERROR: git is unavailable, so $current cannot be checked for uncommitted work" >&2
+    exit 3
+  }
+  if ! top="$(git -C "$folder" rev-parse --show-toplevel 2>/dev/null)"; then
+    has_enclosing_git_marker "$folder" || return 0
+    echo "ERROR: git could not inspect the checkout that contains $current, so uncommitted work there cannot be ruled out" >&2
+    exit 3
+  fi
+  # Git status says nothing about an ignored copy, so it cannot vouch for one.
+  git -C "$folder" check-ignore -q -- "$current" || ignored=$?
+  if [[ $ignored -ne 1 ]]; then
+    echo "ERROR: refusing to move $link: git cannot vouch for $current (ignored by its checkout, or not inspectable)" >&2
+    exit 3
+  fi
+  # Status never looks at a file flagged assume-unchanged (lower-case tag) or
+  # skip-worktree (S), so an edit to one is invisible to it.
+  tracked="$(git -C "$top" ls-files -v)" || {
+    echo "ERROR: git could not list the checkout that contains $current" >&2
+    exit 3
+  }
+  if LC_ALL=C grep -q '^[a-zS] ' <<<"$tracked"; then
+    echo "ERROR: refusing to move $link: the checkout that contains $current hides files from git status (assume-unchanged or skip-worktree)" >&2
+    exit 3
+  fi
+  # The whole checkout, not the skill folder: the control stack imports from outside it.
+  changes="$(git --no-optional-locks -c core.fsmonitor=false -C "$folder" status --porcelain --untracked-files=all --ignore-submodules=none)" || {
+    echo "ERROR: git could not read the status of the checkout that contains $current" >&2
+    exit 3
+  }
+  if [[ -n "$changes" ]]; then
+    echo "ERROR: refusing to move $link: the checkout that contains $current has uncommitted changes" >&2
+    echo "       Commit them or move them aside first; --move-live-links does not override this." >&2
+    exit 3
+  fi
+}
+
+if [[ $ENTRY_ONLY -eq 1 ]]; then
+  if [[ ! -L "$ENTRY_TARGET" && -e "$ENTRY_TARGET" ]]; then
+    echo "ERROR: refusing to replace real path: $ENTRY_TARGET" >&2
+    exit 3
+  fi
+  refuse_moving_live_link "$ENTRY_TARGET" "$ENTRY_SOURCE"
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "ENTRY_ONLY $ENTRY_TARGET -> $ENTRY_SOURCE"
+    exit 0
+  fi
+  mkdir -p -- "$(dirname "$ENTRY_TARGET")"
+  ln -sfn -- "$ENTRY_SOURCE" "$ENTRY_TARGET"
+  echo "Senior Harness entry launcher installed: $ENTRY_TARGET"
+  exit 0
+fi
+
 # Preflight every destination before changing any of them. A protected real
 # directory in the last slot must leave the earlier ones untouched too.
 for target_root in "${TARGET_ROOTS[@]}"; do
@@ -147,12 +227,14 @@ for target_root in "${TARGET_ROOTS[@]}"; do
       echo "ERROR: refusing to replace real path: $target_path" >&2
       exit 3
     fi
+    refuse_moving_live_link "$target_path" "$SOURCE_ROOT/$skill"
   done
 done
 if [[ ! -L "$ENTRY_TARGET" && -e "$ENTRY_TARGET" ]]; then
   echo "ERROR: refusing to replace real path: $ENTRY_TARGET" >&2
   exit 3
 fi
+refuse_moving_live_link "$ENTRY_TARGET" "$ENTRY_SOURCE"
 
 # The real install is a small transaction. Every prior symlink is recorded and
 # rolled back if a later mkdir/link fails, so a failure in the last root cannot
