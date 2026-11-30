@@ -1,0 +1,10 @@
+{
+  "schema": "done/1",
+  "work_id": "w_589981bc931e",
+  "contract_digest": "329329cf2e3b91d1860356a4c9157189ad93f37b908902bd684244de512c0458",
+  "baseline_head": "e44969c8a23c25283e982e74237edc083f6ab097",
+  "identity_key": "ra-8681-refreeze-process-tree@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/ra-8681-refreeze",
+  "locked_at_utc": "2026-11-30T04:02:44Z",
+  "criteria_count": 3,
+  "recipe_pins": {}
+}
