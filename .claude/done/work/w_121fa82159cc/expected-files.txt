@@ -1,0 +1,12 @@
+.claude/done/work/w_121fa82159cc/contract.json
+.claude/done/work/w_121fa82159cc/expected-files.txt
+.claude/done/work/w_121fa82159cc/lock.json
+.claude/done/work/w_f33fcf06a192/contract.json
+.claude/done/work/w_f33fcf06a192/expected-files.txt
+.claude/done/work/w_f33fcf06a192/lock.json
+agentskills.json
+agentskills.yaml
+skills/senior-harness/SKILL.md
+skills/senior-harness/scripts/live_sync.py
+tests/_live_sync_mac.py
+tests/test_senior_harness_live_sync.py

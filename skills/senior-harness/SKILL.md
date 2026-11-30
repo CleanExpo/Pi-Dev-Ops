@@ -39,6 +39,15 @@ it and names both copies. Find out why it points there first. `--move-live-links
 but never away from a Git checkout with uncommitted changes, from a copy its checkout ignores,
 from a checkout with files hidden from `git status`, or from one Git cannot inspect.
 
+On the MacBook the live copy of `senior-harness` is `~/.claude-worktrees/pdo-live-main`, the only
+checkout its three links may point at (recorded 30/11/2026, RA-8715). `scripts/live_sync.py` owns
+moving that copy: when main has green CI it proves the commit in a throwaway staging checkout beside
+the real live copy, moves the live copy, proves it again, and returns to the old commit on failure
+(or reports `ROLLBACK FAILED` and keeps your file, if one changed meanwhile and Git refuses). It
+records the last commit that passed; a run that finds another commit there proves it or goes back.
+It stops, changing nothing, if the Claude link points elsewhere or the live copy has local changes.
+Add `--dry-run` to stop after the staging proof. Use it, not the installer, to update that copy.
+
 This aligns `senior-harness`, `model-router`, and `unlazy` under `~/.codex/skills`,
 `~/.claude/skills`, and `~/.agents/skills`. Codex and Claude have lifecycle-hook adapters; the
 Agents root is discovery-only unless its host separately proves a lifecycle adapter.

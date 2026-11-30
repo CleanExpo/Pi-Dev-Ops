@@ -1,0 +1,12 @@
+{
+  "schema": "done/1",
+  "work_id": "w_121fa82159cc",
+  "contract_digest": "7fa89fc67b9bba569c6948f9c075c7f5b9e191efc1736caf0ad9bbc0804da96a",
+  "baseline_head": "08a503ee32b5215903f18904551a2d077f8750ec",
+  "identity_key": "ra-8715-version-live-sync@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/ra-8715-version-live-sync",
+  "locked_at_utc": "2026-11-30T04:54:04Z",
+  "criteria_count": 5,
+  "recipe_pins": {
+    "work/w_121fa82159cc/expected-files.txt": "9b3bf295c6206e83f170f0129ac528b272b3e1a0214ceb132379ab5130906f23"
+  }
+}

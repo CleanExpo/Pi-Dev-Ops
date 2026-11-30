@@ -1,0 +1,46 @@
+{
+  "schema": "done/1",
+  "work_id": "w_121fa82159cc",
+  "version": 2,
+  "supersedes": "w_f33fcf06a192",
+  "goal": "RA-8715 part 2: live-sync is a tested file in Pi-Dev-Ops, works while ~/.claude-worktrees is read-only, returns the live copy to the old commit when the new one fails or reports a refused rollback, never removes a folder it did not create, and SKILL.md records pdo-live-main as the MacBook live copy",
+  "created_at_utc": "2026-11-30T04:53:37Z",
+  "identity_key": "ra-8715-version-live-sync@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/ra-8715-version-live-sync",
+  "baseline_observed": {
+    "head": "08a503ee32b5215903f18904551a2d077f8750ec",
+    "branch": "ra-8715-version-live-sync",
+    "dirty_count": 6
+  },
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "Live-sync moves the live copy to green main while the links folder is read-only, and stays on or returns to the old commit on every tested failure, except a rollback Git refuses, which is reported and keeps the local change; it never removes a folder it did not create (guard tests pass)",
+      "recipe": "'/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.venv/bin/python' -m pytest -q tests/test_senior_harness_live_sync.py",
+      "timeout": 600
+    },
+    {
+      "id": "C2",
+      "text": "The existing installer, live-link, vendored-script and skill-slice tests pass",
+      "recipe": "'/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.venv/bin/python' -m pytest -q tests/test_install_senior_harness.py tests/test_install_senior_harness_live_links.py tests/test_senior_harness_vendored_scripts.py tests/test_senior_harness_skill_slice.py tests/test_senior_harness_auditability.py",
+      "timeout": 900
+    },
+    {
+      "id": "C3",
+      "text": "SKILL.md names live_sync.py and pdo-live-main as the MacBook live copy",
+      "recipe": "grep -q 'live_sync.py' skills/senior-harness/SKILL.md && grep -q 'pdo-live-main' skills/senior-harness/SKILL.md",
+      "timeout": 30
+    },
+    {
+      "id": "C4",
+      "text": "The branch changes exactly the expected files against the merge base with origin/main",
+      "recipe": "git diff --name-only origin/main...HEAD | LC_ALL=C sort | diff - .claude/done/work/w_121fa82159cc/expected-files.txt",
+      "timeout": 30
+    },
+    {
+      "id": "C5",
+      "text": "The agentskills manifest matches its generator for this tree",
+      "recipe": "'/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.venv/bin/python' -m swarm.agentskills_manifest >/dev/null && git diff --exit-code -- agentskills.json agentskills.yaml",
+      "timeout": 120
+    }
+  ]
+}
