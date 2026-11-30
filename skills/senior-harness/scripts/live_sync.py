@@ -4,8 +4,9 @@
 ~/.claude/skills/senior-harness must link into LIVE. Each run: fetch main. If main moved and
 GitHub's CI for that exact commit succeeded, build a throwaway staging copy beside the real LIVE
 checkout, prove the harness there (fresh fake session in a throwaway HOME), then move LIVE to that
-commit and prove it again. A failure after the move puts LIVE back on the old commit, unless Git
-refuses because a file changed meanwhile: that is reported and the change is kept.
+commit and prove it again. PROVED, a ref private to LIVE, names the last commit that passed; a run
+that finds LIVE on any other commit proves it first or returns to PROVED, so an interrupted or
+failed move cannot go quiet. If a file changed meanwhile it is kept, and every run reports it.
 Prints nothing when there is nothing to do. Exit 0: current, moved, or main not green yet. Exit 1:
 main was not applied, and the reason is printed.
 Usage: live_sync.py [--dry-run]"""
@@ -23,6 +24,7 @@ LINK = HOME / ".claude" / "skills" / "senior-harness"
 PYTHON = os.environ.get("SENIOR_HARNESS_SYNC_PYTHON", str(HOME / ".local/bin/python3.12"))
 GH = os.environ.get("SENIOR_HARNESS_SYNC_GH", str(HOME / ".local/bin/gh"))
 REPO = "CleanExpo/Pi-Dev-Ops"
+PROVED = "refs/worktree/senior-harness-live-sync-proved"
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
@@ -54,7 +56,14 @@ def stops(text):
 
 def failures(root, stage):
     """Return what stopped a normal session on this copy; empty means the harness let it work."""
-    home = Path(tempfile.mkdtemp(prefix="sh-sync-", dir="/tmp"))
+    try:
+        return probe(root, stage)
+    except Exception as error:  # whatever went wrong, the copy is not proved
+        return [reason(error)]
+
+
+def probe(root, stage):
+    home = Path(tempfile.mkdtemp(prefix="sh-sync-", dir=os.environ.get("SENIOR_HARNESS_SYNC_TMP", "/tmp")))
     try:
         timeout = int(os.environ.get("SENIOR_HARNESS_SYNC_TIMEOUT", "60"))
         if not (root / ".venv/bin/python").exists():
@@ -79,8 +88,6 @@ def failures(root, stage):
             if done.returncode != 0 or stops(done.stdout):
                 bad.append(f"{event} rc={done.returncode} {done.stdout.strip()[:200]} {done.stderr.strip()[:200]}")
         return bad
-    except Exception as error:  # whatever went wrong, the copy is not proved
-        return [reason(error)]
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
@@ -89,12 +96,43 @@ def reason(error):
     return f"{type(error).__name__}: {error} {(getattr(error, 'stderr', None) or '')}".strip()[:400]
 
 
+def local_changes():
+    return git("status", "--porcelain", "--untracked-files=all")
+
+
+def settle(commit, fallback, stage):
+    """LIVE is on `commit`: record it as proved, or go back to `fallback`. True when proved."""
+    bad = failures(LIVE, stage)
+    if not bad:
+        git("update-ref", PROVED, commit)
+        return True
+    if not fallback:
+        print(f"live copy is on unproved {commit[:8]} and no proved commit is recorded: " + " | ".join(bad))
+        return False
+    try:
+        git("checkout", "-q", "--detach", fallback)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"ROLLBACK FAILED: live copy is on unproved {commit[:8]}: {reason(error)}; smoke: " + " | ".join(bad))
+        return False
+    print(f"main {commit[:8]} rolled back to {fallback[:8]}: live smoke failed: " + " | ".join(bad))
+    return False
+
+
 def sync(dry, old):
+    proved = git("for-each-ref", "--format=%(objectname)", PROVED)
+    unproved = False
+    if old != proved and not dry:
+        if proved and local_changes():
+            print(f"live copy is on unproved {old[:8]} and has local changes; nothing was moved")
+            return 1
+        unproved = not settle(old, proved, LIVE)
+        if unproved and proved:
+            return 1
     git("fetch", "-q", "origin", "main")
     new = git("rev-parse", "origin/main")
     if old == new or not ci_green(new):
-        return 0
-    if git("status", "--porcelain", "--untracked-files=all"):
+        return int(unproved)
+    if local_changes():
         print(f"live copy has local changes; main {new[:8]} not applied")
         return 1
     # ~/.claude-worktrees is a read-only folder of links to the SSD, so staging sits beside the real
@@ -110,14 +148,7 @@ def sync(dry, old):
             print(f"dry-run: main {new[:8]} passes staging smoke; live stays on {old[:8]}")
             return 0
         git("checkout", "-q", "--detach", new)
-        bad = failures(LIVE, stage)
-        if bad:
-            try:
-                git("checkout", "-q", "--detach", old)
-            except (OSError, subprocess.SubprocessError) as error:
-                print(f"ROLLBACK FAILED: live copy is on unproved {new[:8]}: {reason(error)}; smoke: " + " | ".join(bad))
-                return 1
-            print(f"main {new[:8]} rolled back to {old[:8]}: live smoke failed: " + " | ".join(bad))
+        if not settle(new, old, stage):
             return 1
         print(f"senior-harness live copy moved {old[:8]} -> {new[:8]}; smoke passed")
         return 0

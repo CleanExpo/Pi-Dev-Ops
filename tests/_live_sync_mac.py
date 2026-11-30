@@ -15,6 +15,7 @@ cat > /dev/null
 root=$(cd "$(dirname "$0")" && cd -P . && cd ../../.. && pwd -P)
 echo "$root" >> "$REAL_HOME/proved"
 [ ! -e "$root/dies" ] || exit 2
+if [ -e "$REAL_HOME/live-is-broken" ] && [ ! -e "$root/mends" ] && [ "$(basename "$root")" = pdo-live-main ]; then exit 3; fi
 [ ! -e "$root/hangs" ] || { exec >&- 2>&-; sleep 30; }
 if [ -e "$root/denies" ] || { [ -e "$root/denies-when-live" ] && [ "$(basename "$root")" = pdo-live-main ]; }; then
   echo '{"hookSpecificOutput": {"permissionDecision": "deny"}}'
@@ -80,6 +81,15 @@ class Mac:
         git(self.home, self.origin, "add", ".")
         git(self.home, self.origin, "commit", "-qm", name)
         return git(self.home, self.origin, "rev-parse", "HEAD")
+
+    def interrupted_move(self) -> str:
+        """Leave the live copy on main's commit with no proof, as a killed run does."""
+        assert self.run().returncode == 0
+        new = self.commit("second")
+        git(self.home, self.live, "fetch", "-q", "origin", "main")
+        git(self.home, self.live, "checkout", "-q", "--detach", new)
+        (self.home / "proved").unlink()
+        return new
 
     def head(self) -> str:
         return git(self.home, self.live, "rev-parse", "HEAD")

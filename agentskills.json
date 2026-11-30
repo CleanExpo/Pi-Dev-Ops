@@ -2,8 +2,8 @@
   "manifest_version": 1,
   "package": {
     "name": "pi-ceo-skills",
-    "version": "2.0.7",
-    "generated_at": "2026-11-30T04:51:57.341556+00:00",
+    "version": "2.0.8",
+    "generated_at": "2026-11-30T05:10:11.708604+00:00",
     "source": "github.com/CleanExpo/Pi-Dev-Ops"
   },
   "skills": [
@@ -2544,7 +2544,7 @@
       "owner_role": "(unset)",
       "status": "(unset)",
       "path": "skills/senior-harness/SKILL.md",
-      "sha256": "b4b2854d5b6c1ed69bae821f2bd8c47f2ac104c2aa59be79964b541206b839b0",
+      "sha256": "c351a799b9e5d0887d03a3bd2bfa80801b2e1f797e6b455b39995df881285e02",
       "dependencies": {
         "tools": [],
         "skills": [
