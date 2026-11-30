@@ -4,7 +4,8 @@
 ~/.claude/skills/senior-harness must link into LIVE. Each run: fetch main. If main moved and
 GitHub's CI for that exact commit succeeded, build a throwaway staging copy beside the real LIVE
 checkout, prove the harness there (fresh fake session in a throwaway HOME), then move LIVE to that
-commit and prove it again. Any failure after the move puts LIVE back on the old commit.
+commit and prove it again. A failure after the move puts LIVE back on the old commit, unless Git
+refuses because a file changed meanwhile: that is reported and the change is kept.
 Prints nothing when there is nothing to do. Exit 0: current, moved, or main not green yet. Exit 1:
 main was not applied, and the reason is printed.
 Usage: live_sync.py [--dry-run]"""
@@ -19,11 +20,8 @@ from pathlib import Path
 HOME = Path.home()
 LIVE = HOME / ".claude-worktrees" / "pdo-live-main"
 LINK = HOME / ".claude" / "skills" / "senior-harness"
-# ~/.claude-worktrees is a read-only folder of links to the SSD, so staging sits beside the real LIVE.
-STAGE = LIVE.resolve().parent / "pdo-live-stage"
 PYTHON = os.environ.get("SENIOR_HARNESS_SYNC_PYTHON", str(HOME / ".local/bin/python3.12"))
 GH = os.environ.get("SENIOR_HARNESS_SYNC_GH", str(HOME / ".local/bin/gh"))
-TIMEOUT = int(os.environ.get("SENIOR_HARNESS_SYNC_TIMEOUT", "60"))
 REPO = "CleanExpo/Pi-Dev-Ops"
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
@@ -45,10 +43,20 @@ def ci_green(sha):
     return bool(runs) and all(r["status"] == "completed" and r["conclusion"] == "success" for r in runs)
 
 
-def failures(root):
+def stops(text):
+    """Does this hook answer stop a session? An empty answer lets it carry on."""
+    if not text.strip():
+        return False
+    answer = json.loads(text)
+    decision = answer.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
+    return decision != "allow" or answer.get("decision") == "block" or answer.get("continue") is False
+
+
+def failures(root, stage):
     """Return what stopped a normal session on this copy; empty means the harness let it work."""
     home = Path(tempfile.mkdtemp(prefix="sh-sync-", dir="/tmp"))
     try:
+        timeout = int(os.environ.get("SENIOR_HARNESS_SYNC_TIMEOUT", "60"))
         if not (root / ".venv/bin/python").exists():
             run(PYTHON, "-m", "venv", str(root / ".venv"))
         link = home / ".claude/skills/senior-harness"
@@ -60,36 +68,25 @@ def failures(root):
                  ("UserPromptSubmit", {"prompt": "Smoke test: list the files in this repository."}),
                  ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "git status --short"}}),
                  ("PreToolUse", {"tool_name": "Read", "tool_input": {"file_path": str(LIVE / "README.md")}}),
-                 ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": f"cd {STAGE}"}})]
+                 ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": f"cd {stage}"}})]
         bad = []
         for event, extra in steps:
             payload = {"session_id": "live-sync-smoke", "cwd": str(LIVE), "hook_event_name": event, **extra}
             done = subprocess.run(
                 ["bash", str(link / "scripts/run_setup_driver.sh"), "hook", "--surface", "claude",
                  "--event", event, "--allow-non-git"],
-                input=json.dumps(payload), capture_output=True, text=True, env=env, cwd=LIVE, timeout=TIMEOUT)
-            decision = ""
-            if done.stdout.strip():
-                try:
-                    decision = json.loads(done.stdout).get("hookSpecificOutput", {}).get("permissionDecision", "")
-                except (ValueError, AttributeError):
-                    decision = "unparseable"
-            if done.returncode != 0 or decision in ("deny", "unparseable"):
-                bad.append(f"{event} rc={done.returncode} decision={decision} {done.stderr.strip()[:200]}")
+                input=json.dumps(payload), capture_output=True, text=True, env=env, cwd=LIVE, timeout=timeout)
+            if done.returncode != 0 or stops(done.stdout):
+                bad.append(f"{event} rc={done.returncode} {done.stdout.strip()[:200]} {done.stderr.strip()[:200]}")
         return bad
-    except (OSError, subprocess.SubprocessError) as error:
+    except Exception as error:  # whatever went wrong, the copy is not proved
         return [reason(error)]
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
 
 def reason(error):
-    return f"{error} {(getattr(error, 'stderr', None) or '')}".strip()[:400]
-
-
-def remove_stage():
-    if STAGE.exists():
-        git("worktree", "remove", "--force", str(STAGE))
+    return f"{type(error).__name__}: {error} {(getattr(error, 'stderr', None) or '')}".strip()[:400]
 
 
 def sync(dry, old):
@@ -100,10 +97,12 @@ def sync(dry, old):
     if git("status", "--porcelain", "--untracked-files=all"):
         print(f"live copy has local changes; main {new[:8]} not applied")
         return 1
-    remove_stage()
-    git("worktree", "add", "--force", "--detach", "-q", str(STAGE), new)
+    # ~/.claude-worktrees is a read-only folder of links to the SSD, so staging sits beside the real
+    # LIVE, under a name only this run has: nothing it did not create is ever removed.
+    stage = Path(tempfile.mkdtemp(prefix="pdo-live-stage-", dir=LIVE.resolve().parent))
     try:
-        bad = failures(STAGE)
+        git("worktree", "add", "--detach", "-q", str(stage), new)
+        bad = failures(stage, stage)
         if bad:
             print(f"main {new[:8]} NOT applied: staging smoke failed: " + " | ".join(bad))
             return 1
@@ -111,15 +110,22 @@ def sync(dry, old):
             print(f"dry-run: main {new[:8]} passes staging smoke; live stays on {old[:8]}")
             return 0
         git("checkout", "-q", "--detach", new)
-        bad = failures(LIVE)
+        bad = failures(LIVE, stage)
         if bad:
-            git("checkout", "-q", "--detach", old)
+            try:
+                git("checkout", "-q", "--detach", old)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"ROLLBACK FAILED: live copy is on unproved {new[:8]}: {reason(error)}; smoke: " + " | ".join(bad))
+                return 1
             print(f"main {new[:8]} rolled back to {old[:8]}: live smoke failed: " + " | ".join(bad))
             return 1
         print(f"senior-harness live copy moved {old[:8]} -> {new[:8]}; smoke passed")
         return 0
     finally:
-        remove_stage()
+        if (stage / ".git").exists():
+            git("worktree", "remove", "--force", str(stage))
+        else:
+            stage.rmdir()
 
 
 def main():
@@ -131,8 +137,7 @@ def main():
     try:
         old = git("rev-parse", "HEAD")
         return sync("--dry-run" in sys.argv, old)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-        now = old
+    except Exception as error:  # the schedule must see one printed reason, never a bare traceback
         try:
             now = git("rev-parse", "HEAD")
         except (OSError, subprocess.SubprocessError):
