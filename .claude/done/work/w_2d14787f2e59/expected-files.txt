@@ -1,0 +1,4 @@
+.claude/done/work/w_2d14787f2e59/contract.json
+.claude/done/work/w_2d14787f2e59/expected-files.txt
+.claude/done/work/w_2d14787f2e59/lock.json
+tests/test_senior_harness_hook_security.py
