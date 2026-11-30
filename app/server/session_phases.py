@@ -51,6 +51,7 @@ from .planner_admission import (
     sdk_failure_detail,
     smoke_admitted_below_product_floor,
 )
+from .planner_json import parse_plan_with_repair
 from . import session_delivery
 from .session_process import stop_process_tree
 from .session_sdk import _run_claude_via_sdk, _emit_sdk_canary_metric
@@ -749,6 +750,17 @@ def _validate_plan_data(plan_data: object, *, intent: str = "") -> tuple[float, 
     return confidence, units, risk_notes
 
 
+async def _planner_reask(session, model: str, sdk_timeout: int, wait_timeout: int,
+                         prompt: str) -> tuple[int, str]:
+    """RA-8729: the one repair re-ask, on the same planner path as the first call."""
+    rc, text, _ = await asyncio.wait_for(
+        _run_claude_via_sdk(prompt, model, session.workspace, timeout=sdk_timeout,
+                            session_id=session.id, phase="planner"),
+        timeout=wait_timeout,
+    )
+    return rc, text
+
+
 async def _phase_plan(
     session, spec: str, resume_from: str, intent: str = "", ticket: str | None = None,
 ) -> bool:
@@ -818,13 +830,10 @@ async def _phase_plan(
     if rc != 0 or not plan_text.strip():
         return _block_plan_phase(session, phase_start, sdk_failure_detail(rc, plan_text))
 
-    # Parse JSON — strip accidental markdown fences if the model added them
-    plan_data: dict = {}
-    try:
-        clean = plan_text.strip().lstrip("```json").lstrip("```").rstrip("```").strip()
-        plan_data = json.loads(clean)
-    except Exception as exc:
-        _log.warning("RA-1026: plan JSON parse failed: %s — raw: %.200s", exc, plan_text)
+    # RA-8729: a reply that does not parse gets one repair re-ask, then blocks.
+    reask = lambda p: _planner_reask(session, haiku_model, _plan_sdk_timeout, _plan_wait_timeout, p)  # noqa: E731
+    parsed, plan_data = await parse_plan_with_repair(plan_text, reask)
+    if not parsed:
         return _block_plan_phase(session, phase_start, "planner output is not valid JSON")
 
     confidence, units, risk_notes = _validate_plan_data(plan_data, intent=intent)

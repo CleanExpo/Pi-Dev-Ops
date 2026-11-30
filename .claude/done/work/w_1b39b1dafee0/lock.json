@@ -1,0 +1,10 @@
+{
+  "schema": "done/1",
+  "work_id": "w_1b39b1dafee0",
+  "contract_digest": "263467c85d6e17a65a0d83b416838821e227ecba932882373e20a819ff538bc7",
+  "baseline_head": "d7fb47c7b20e9eab76c7bd338899dc5e59ce72ad",
+  "identity_key": "fix/RA-8729-planner-json-retry@/Users/phill-mac/Pi-Dev-Ops/.git/worktrees/cool-joliot-f2b09e",
+  "locked_at_utc": "2026-11-30T04:05:54Z",
+  "criteria_count": 7,
+  "recipe_pins": {}
+}
