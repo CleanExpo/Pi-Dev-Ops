@@ -1,0 +1,58 @@
+{
+  "schema": "done/1",
+  "work_id": "w_1b39b1dafee0",
+  "version": 2,
+  "supersedes": "w_d5d9ea2c2a43",
+  "goal": "RA-8729: planner re-asks once when its JSON reply does not parse; floor unchanged (rev 2: D6 also allows this work item's committed contract files)",
+  "created_at_utc": "2026-11-30T04:05:38Z",
+  "identity_key": "fix/RA-8729-planner-json-retry@/Users/phill-mac/Pi-Dev-Ops/.git/worktrees/cool-joliot-f2b09e",
+  "baseline_observed": {
+    "head": "d7fb47c7b20e9eab76c7bd338899dc5e59ce72ad",
+    "branch": "fix/RA-8729-planner-json-retry",
+    "dirty_count": 2
+  },
+  "criteria": [
+    {
+      "id": "D1",
+      "text": "RA-8729 guard tests pass: a planner reply with an unescaped quote is repaired by exactly one re-ask and the plan is accepted; a second bad reply, or a failed re-ask (rc != 0, empty text, timeout or error), still blocks with 'planner output is not valid JSON'; a valid first reply makes no second call; the re-ask prompt carries the parser error and the bad reply; the parse-failure log shows the text around the error position on one line",
+      "recipe": "env SCAN_WORKSPACE_ROOT=/tmp/ra7593-env/scan SCAN_RESULTS_DIR=/tmp/ra7593-env/scanres TAO_WORKSPACE=/tmp/ra7593-env/ws TAO_LOGS=/tmp/ra7593-env/logs /Users/phill-mac/Pi-Dev-Ops/.venv/bin/python -m pytest tests/test_ra8729_planner_json_repair.py -q -p no:cacheprovider",
+      "timeout": 600
+    },
+    {
+      "id": "D2",
+      "text": "RA-7593 planner tests and the plan-gate tests still pass",
+      "recipe": "env SCAN_WORKSPACE_ROOT=/tmp/ra7593-env/scan SCAN_RESULTS_DIR=/tmp/ra7593-env/scanres TAO_WORKSPACE=/tmp/ra7593-env/ws TAO_LOGS=/tmp/ra7593-env/logs /Users/phill-mac/Pi-Dev-Ops/.venv/bin/python -m pytest tests/test_ra7593_planner_confidence.py tests/test_session_plan_gate.py -q -p no:cacheprovider",
+      "timeout": 600
+    },
+    {
+      "id": "D3",
+      "text": "Product planner confidence floor constant is still 0.7",
+      "recipe": "git grep -q -F 'PRODUCT_PLAN_CONFIDENCE_FLOOR: float = 0.7' -- app/server/planner_admission.py",
+      "timeout": 60
+    },
+    {
+      "id": "D4",
+      "text": "Full Python test suite passes",
+      "recipe": "env SCAN_WORKSPACE_ROOT=/tmp/ra7593-env/scan SCAN_RESULTS_DIR=/tmp/ra7593-env/scanres TAO_WORKSPACE=/tmp/ra7593-env/ws TAO_LOGS=/tmp/ra7593-env/logs /Users/phill-mac/Pi-Dev-Ops/.venv/bin/python -m pytest tests/ -x -q -p no:cacheprovider",
+      "timeout": 1500
+    },
+    {
+      "id": "D5",
+      "text": "FastAPI app imports",
+      "recipe": "env SCAN_WORKSPACE_ROOT=/tmp/ra7593-env/scan SCAN_RESULTS_DIR=/tmp/ra7593-env/scanres TAO_WORKSPACE=/tmp/ra7593-env/ws TAO_LOGS=/tmp/ra7593-env/logs /Users/phill-mac/Pi-Dev-Ops/.venv/bin/python -c 'from app.server.main import app'",
+      "timeout": 120
+    },
+    {
+      "id": "D6",
+      "text": "Only the three RA-8729 code files differ from main, apart from this work item's own Done contract files under .claude/done/work/ (committed as evidence, the repo convention)",
+      "recipe": "git diff --name-only origin/main...HEAD | grep -v '^\\.claude/done/work/w_[0-9a-f]*/\\(contract\\|lock\\)\\.json$' | sort > /tmp/ra7593-env/changed-ra8729.txt && printf 'app/server/planner_json.py\\napp/server/session_phases.py\\ntests/test_ra8729_planner_json_repair.py\\n' | diff - /tmp/ra7593-env/changed-ra8729.txt",
+      "timeout": 60
+    },
+    {
+      "id": "D7",
+      "text": "Size gates and ruff pass (file-length and function-length ratchets)",
+      "recipe": "/Users/phill-mac/Pi-Dev-Ops/.venv/bin/python .github/scripts/file_length_lint.py && /Users/phill-mac/Pi-Dev-Ops/.venv/bin/python .github/scripts/function_length_lint.py && /Users/phill-mac/Pi-Dev-Ops/.venv/bin/ruff check app/server/planner_json.py app/server/session_phases.py tests/test_ra8729_planner_json_repair.py",
+      "timeout": 300
+    }
+  ]
+}
