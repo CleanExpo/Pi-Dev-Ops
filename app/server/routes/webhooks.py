@@ -14,6 +14,7 @@ from ..auth import require_auth, require_rate_limit
 from ..sessions import create_session
 from .phone_gate_callback import handle_gate_callback
 from .telegram_drain import drain_telegram_update as _drain_telegram_update
+from ..telegram_send import telegram_post as _telegram_post, telegram_send as _telegram_send  # noqa: F401
 from .telegram_webhook_secret import require_telegram_secret
 from ..supabase_log import (
     find_accepted_gate_check,
@@ -49,22 +50,6 @@ def _require_internal_webhook_secret(request: Request) -> None:
         raise HTTPException(503, "Internal webhook secret not configured")
     if not internal_secret.accepted(result):
         raise HTTPException(401, "X-Pi-CEO-Secret header required" if result == "missing" else "Invalid secret")
-
-
-def _telegram_send(token: str, chat_id: int | str, text: str) -> None:
-    """Fire-and-forget helper — sends a message via Telegram Bot API."""
-    import urllib.request as _ur
-    payload = json.dumps({"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}).encode()
-    req = _ur.Request(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with _ur.urlopen(req, timeout=8):
-            pass
-    except Exception as exc:
-        log.warning("Telegram reply failed: %s", exc)
 
 
 @router.post("/api/webhook", dependencies=[Depends(require_rate_limit)])
@@ -366,12 +351,14 @@ def _workflow_dedup_key(repo: str, sha_full: str) -> str:
 def _load_dedup_set() -> set[str]:
     try:
         raw = json.loads(_DEDUP_FILE.read_text())
-        out: set[str] = set()
-        for item in raw:
-            if isinstance(item, str) and item:
-                out.add(item)
-        return out
-    except Exception:
+        if not isinstance(raw, list):
+            log.warning("RA-847 dedup store is not a JSON list, starting empty: %s", type(raw).__name__)
+            return set()
+        return {item for item in raw if isinstance(item, str) and item}
+    except FileNotFoundError:
+        return set()
+    except Exception as exc:
+        log.warning("RA-847 dedup store unreadable, starting empty: %s: %s", type(exc).__name__, exc)
         return set()
 
 
@@ -380,8 +367,8 @@ def _save_dedup_set(s: set[str]) -> None:
         tmp = _DEDUP_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(list(s)))
         os.replace(tmp, _DEDUP_FILE)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("RA-847 dedup store not saved: %s: %s", type(exc).__name__, exc)
 
 
 _processed_run_ids: set[str] = _load_dedup_set()
@@ -466,7 +453,7 @@ async def _handle_workflow_run(payload: dict, request: Request) -> None:
     telegram_chat = os.environ.get("TELEGRAM_ALERT_CHAT_ID", "")
     if telegram_token and telegram_chat:
         msg = (
-            f"🔴 *CI FAILURE*\n"
+            f"*CI FAILURE*\n"
             f"{repo} — {workflow_name}\n"
             f"`{sha}`: {commit_msg}\n"
             f"{run_url}"
@@ -665,7 +652,7 @@ def _handle_ack_alert(token: str, chat_id: int | str | None, alert_key: str) -> 
     """RA-7530: split out of telegram_webhook to keep it under the function-length ratchet."""
     if not alert_key:
         if token and chat_id:
-            _telegram_send(token, chat_id, "⚠️ Usage: `/ack_alert <alert_key>`")
+            _telegram_send(token, chat_id, "Usage: `/ack_alert <alert_key>`")
         return {"ok": True}
     try:
         mark_alert_acked(alert_key)
@@ -673,10 +660,10 @@ def _handle_ack_alert(token: str, chat_id: int | str | None, alert_key: str) -> 
     except Exception as exc:
         log.error("mark_alert_acked failed: %s", exc)
         if token and chat_id:
-            _telegram_send(token, chat_id, f"❌ Failed to ack `{alert_key}`: {exc}")
+            _telegram_send(token, chat_id, f"Failed to ack `{alert_key}`: {exc}")
         return {"ok": True}
     if token and chat_id:
-        _telegram_send(token, chat_id, f"✅ Alert `{alert_key}` acknowledged — re-paging stopped.")
+        _telegram_send(token, chat_id, f"Alert `{alert_key}` acknowledged — re-paging stopped.")
     return {"ok": True}
 
 

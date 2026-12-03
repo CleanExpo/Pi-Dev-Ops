@@ -1,0 +1,10 @@
+{
+  "schema": "done/1",
+  "work_id": "w_27b1c8df0d84",
+  "contract_digest": "84162aa93296bdad619268c3d363a385502aa9ad701006b821377167b8a21329",
+  "baseline_head": "2c2d642039c6c03864da27589dac5fdef3aa1858",
+  "identity_key": "fix/pidev-enhancements-1-5@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/pidev-enhancements-1-5",
+  "locked_at_utc": "2026-12-03T01:59:40Z",
+  "criteria_count": 3,
+  "recipe_pins": {}
+}
