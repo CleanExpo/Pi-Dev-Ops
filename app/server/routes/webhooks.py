@@ -14,7 +14,7 @@ from ..auth import require_auth, require_rate_limit
 from ..sessions import create_session
 from .phone_gate_callback import handle_gate_callback
 from .telegram_drain import drain_telegram_update as _drain_telegram_update
-from .telegram_send import telegram_post as _telegram_post, telegram_send as _telegram_send  # noqa: F401
+from ..telegram_send import telegram_post as _telegram_post, telegram_send as _telegram_send  # noqa: F401
 from .telegram_webhook_secret import require_telegram_secret
 from ..supabase_log import (
     find_accepted_gate_check,

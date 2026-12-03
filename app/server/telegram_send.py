@@ -1,4 +1,4 @@
-"""Telegram alert sending for the webhook routes, kept off the request path."""
+"""Telegram alert sending for the webhook routes, kept off the request path. Not a route itself."""
 import json
 import logging
 import threading
