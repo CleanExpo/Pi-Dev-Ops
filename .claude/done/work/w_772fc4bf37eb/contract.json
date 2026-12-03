@@ -1,0 +1,34 @@
+{
+  "schema": "done/1",
+  "work_id": "w_772fc4bf37eb",
+  "version": 1,
+  "supersedes": null,
+  "goal": "RA-8864 part 1: a Pi-SEO project with no usable scan shows no score (not 100/100) and is left out of the average, on every dashboard screen and in the backend summary",
+  "created_at_utc": "2026-12-03T06:01:28Z",
+  "identity_key": "fix/RA-8864-pi-seo-honest-scores@/Users/phillmcgurk/Pi-Dev-Ops - Mission Control/.git/worktrees/pidev-enhancements-1-5",
+  "baseline_observed": {
+    "head": "8d3c07744cbb88b5f4ee2da2e8787e52be7fddda",
+    "branch": "fix/RA-8864-pi-seo-honest-scores",
+    "dirty_count": 0
+  },
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "The backend summary gives no score (null) when no scan produced one, and averages measured scans otherwise",
+      "recipe": "cd '/Volumes/MacBook SSD EXT/claude-worktrees/pidev-enhancements-1-5' && '/Volumes/MacBook SSD EXT/claude-worktrees/pidev-enhancements-1-5/.venv/bin/python' -m pytest -q tests/test_scan_summary_no_score.py tests/test_scanner_health_summary.py",
+      "timeout": 300
+    },
+    {
+      "id": "C2",
+      "text": "No dashboard screen shows 100/100 for an unscanned project or counts it in the average (projects page, HealthGrid, board feed)",
+      "recipe": "cd '/Volumes/MacBook SSD EXT/claude-worktrees/pidev-enhancements-1-5/dashboard' && npx vitest run __tests__/unscanned-score.test.tsx __tests__/health-grid.test.tsx __tests__/boards-stale-panels.test.tsx __tests__/boards-shapes.test.ts __tests__/portfolio-focus.test.tsx",
+      "timeout": 600
+    },
+    {
+      "id": "C3",
+      "text": "No source file grows past its size baseline (HealthGrid.tsx shrank by extracting FixSessionLive.tsx)",
+      "recipe": "cd '/Volumes/MacBook SSD EXT/claude-worktrees/pidev-enhancements-1-5' && /usr/bin/python3 .github/scripts/file_length_lint.py",
+      "timeout": 300
+    }
+  ]
+}
