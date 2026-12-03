@@ -111,7 +111,8 @@ def summarise_project(proj: dict[str, Any], result_dir: Path, score_of: ScoreFn)
     return {
         "project_id": proj["id"],
         "repo": proj["repo"],
-        "overall_health": int(sum(scores.values()) / len(scores)) if scores else 100,
+        # No usable scan means no score (RA-8864): never a default 100 that reads as healthy.
+        "overall_health": int(sum(scores.values()) / len(scores)) if scores else None,
         "scores": scores,
         "findings_count": findings_count,
         "deployments": proj.get("deployments", {}),

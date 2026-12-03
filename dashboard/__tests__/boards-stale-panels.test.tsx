@@ -49,7 +49,7 @@ describe("a failed read after a live one", () => {
 
   it("HealthGrid drops the old projects", async () => {
     vi.useFakeTimers();
-    const failing = serveThenFail([{ project_id: "ra", repo: "CleanExpo/ra", overall_health: 88, scores: {}, findings_count: {}, deployments: {} }]);
+    const failing = serveThenFail([{ project_id: "ra", repo: "CleanExpo/ra", overall_health: 88, scores: { security: 88 }, findings_count: {}, deployments: {} }]);
     render(<HealthGrid />);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(screen.getByRole("button", { name: "ra health 88 out of 100" })).toBeTruthy();
