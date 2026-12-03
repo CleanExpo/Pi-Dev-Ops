@@ -5,14 +5,17 @@
 import { useEffect, useState, useCallback } from "react";
 import { fetchProxyJSON } from "@/lib/pi-ceo-fetch";
 import { brisbaneTime } from "@/lib/brisbane-time";
+import { averageObservedScore, observedScanScore, scanFailure, unscoredLabel } from "@/lib/control/scan-score";
 
 interface ProjectHealth {
   project_id: string;
   repo: string;
-  overall_health: number;
+  /** null = no usable scan (RA-8864); never shown as a score. */
+  overall_health: number | null;
   scores: Record<string, number>;
   findings_count: Record<string, number>;
   deployments: Record<string, string>;
+  scan_errors?: Record<string, string>;
 }
 
 interface ScanFeedback {
@@ -42,7 +45,9 @@ function healthIndicator(score: number | undefined): string {
   return "●";
 }
 
-function ScoreBar({ score }: { score: number | undefined }) {
+function ScoreBar({ score, failure }: { score: number | undefined; failure?: string }) {
+  // RA-8864: a crashed scan of this type is not the same as one never attempted.
+  if (failure) return <span title={failure} style={{ color: "#F87171", fontFamily: "monospace" }}>scan failed</span>;
   if (score === undefined) return <span style={{ color: "var(--text-muted)", fontFamily: "monospace" }}>not scanned</span>;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -108,9 +113,8 @@ export default function ProjectsPage() {
     }
   }
 
-  const avgHealth = projects.length
-    ? Math.round(projects.reduce((s, p) => s + p.overall_health, 0) / projects.length)
-    : null;
+  // RA-8864: only measured projects count; an unscanned one is not a 100.
+  const avgHealth = averageObservedScore(projects);
 
   return (
     <div
@@ -197,7 +201,10 @@ export default function ProjectsPage() {
               </tr>
             </thead>
             <tbody>
-              {projects.map((proj, i) => (
+              {projects.map((proj, i) => {
+                const score = observedScanScore(proj);
+                const failure = scanFailure(proj);
+                return (
                 <tr
                   key={proj.project_id}
                   style={{
@@ -210,18 +217,24 @@ export default function ProjectsPage() {
                     <div style={{ color: "var(--text-dim)", fontSize: 10 }}>{proj.repo.split("/")[1]}</div>
                   </td>
                   <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <span style={{ color: healthColor(proj.overall_health), fontSize: 10 }}>
-                        {healthIndicator(proj.overall_health)}
+                    {score === null ? (
+                      <span title={failure ?? undefined} style={{ color: failure ? "#F87171" : "var(--text-muted)" }}>
+                        {unscoredLabel(proj)}
                       </span>
-                      <span style={{ color: healthColor(proj.overall_health), fontWeight: 600 }}>
-                        {proj.overall_health}/100
-                      </span>
-                    </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span style={{ color: healthColor(score), fontSize: 10 }}>
+                          {healthIndicator(score)}
+                        </span>
+                        <span style={{ color: healthColor(score), fontWeight: 600 }}>
+                          {score}/100
+                        </span>
+                      </div>
+                    )}
                   </td>
                   {SCAN_TYPES.map(st => (
                     <td key={st} className="px-4 py-2.5">
-                      <ScoreBar score={proj.scores[st]} />
+                      <ScoreBar score={proj.scores[st]} failure={proj.scan_errors?.[st]} />
                       {proj.findings_count[st] !== undefined && (
                         <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 2 }}>
                           {proj.findings_count[st]} finding{proj.findings_count[st] !== 1 ? "s" : ""}
@@ -250,7 +263,8 @@ export default function ProjectsPage() {
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}

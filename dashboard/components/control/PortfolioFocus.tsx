@@ -6,6 +6,7 @@ import type { MissionControlLive, MCSession } from "@/lib/control/mission-contro
 import { latestPipelineForRepo, PATHWAY, stageEvidence, type PipelineSummary } from "@/lib/control/project-pathway";
 import { deployCheckOf } from "@/lib/control/card-truth";
 import { useRepoTruth } from "@/lib/control/useRepoTruth";
+import { observedScanScore, scanFailure } from "@/lib/control/scan-score";
 import FounderNorthStarReadout from "./FounderNorthStarReadout";
 import ProjectCardTruth from "./ProjectCardTruth";
 import styles from "./portfolio-focus.module.css";
@@ -13,7 +14,7 @@ import styles from "./portfolio-focus.module.css";
 interface ProjectHealth {
   project_id: string;
   repo: string;
-  overall_health?: number;
+  overall_health?: number | null;
   scores?: Record<string, number>;
   deployments?: Record<string, string>;
   /** Oldest finish time of the scans behind overall_health (scan_summary.py). */
@@ -23,19 +24,8 @@ interface ProjectHealth {
   scan_errors?: Record<string, string>;
 }
 
-/** "security: git clone failed" when any scan behind the score crashed, else null. */
-export function scanFailure(project: ProjectHealth): string | null {
-  const entries = Object.entries(project.scan_errors ?? {}).filter(([, error]) => typeof error === "string" && error);
-  return entries.length ? entries.map(([type, error]) => `${type}: ${error}`).join("; ") : null;
-}
-
-export function observedScanScore(project: ProjectHealth): number | null {
-  if (scanFailure(project)) return null;
-  const scores = project.scores;
-  return scores && Object.values(scores).some((value) => typeof value === "number" && Number.isFinite(value))
-    && typeof project.overall_health === "number" && Number.isFinite(project.overall_health)
-    ? project.overall_health : null;
-}
+// RA-8864: the score rule has one owner; re-exported for existing callers.
+export { observedScanScore, scanFailure };
 
 function matchingSession(project: ProjectHealth, sessions: MCSession[]): MCSession | undefined {
   return sessions.find((session) => session.repo && session.repo.toLowerCase() === project.repo.toLowerCase());

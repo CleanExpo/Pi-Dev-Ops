@@ -8,6 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 
 from ..auth import require_auth, require_rate_limit
 from ..models import ScanRequest, MonitorRequest
+from ..scan_summary import SCAN_UNREADABLE, findings_list
 
 log = logging.getLogger("pi-ceo.main")
 
@@ -97,6 +98,38 @@ async def projects_health():
 _SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 
+def _scan_entry(scan_type: str, fpath: str) -> tuple[dict, list[dict]]:
+    """One scan file's summary row and its trimmed findings.
+
+    RA-8864: a crashed scan (`error` set) or an unreadable record is reported as that
+    scan's `error` with no findings, never as an empty, clean scan and never a 500.
+    """
+    try:
+        with open(fpath) as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError) as exc:
+        return {"scan_type": scan_type, "error": str(exc)}, []
+    if not isinstance(data, dict):
+        return {"scan_type": scan_type, "error": SCAN_UNREADABLE}, []
+    if data.get("error"):
+        return {"scan_type": scan_type, "error": str(data["error"])}, []
+    raw = findings_list(data)
+    if raw is None:
+        return {"scan_type": scan_type, "error": SCAN_UNREADABLE}, []
+    scan = {"scan_type": scan_type, "finished_at": data.get("finished_at"),
+            "health_score": data.get("health_score"), "finding_count": len(raw)}
+    return scan, [{
+        # Trim noisy fields, keep what the UI needs
+        "scan_type": finding.get("scan_type", scan_type),
+        "severity": finding.get("severity", "info"),
+        "title": finding.get("title", ""),
+        "description": (finding.get("description") or "")[:280],
+        "file_path": finding.get("file_path", ""),
+        "line_number": finding.get("line_number", 0) or None,
+        "auto_fixable": bool(finding.get("auto_fixable", False)),
+    } for finding in raw]
+
+
 @router.get("/api/projects/{project_id}/findings", dependencies=[Depends(require_auth)])
 async def project_findings(project_id: str, limit: int = 25):
     """Return top findings for a project, merged across the latest scan of every type.
@@ -131,28 +164,9 @@ async def project_findings(project_id: str, limit: int = 25):
     findings: list[dict] = []
     scans: list[dict] = []
     for scan_type, fpath in files_by_type.items():
-        try:
-            with open(fpath) as f:
-                data = json.load(f)
-            scans.append({
-                "scan_type": scan_type,
-                "finished_at": data.get("finished_at"),
-                "health_score": data.get("health_score"),
-                "finding_count": len(data.get("findings", [])),
-            })
-            for finding in data.get("findings", []):
-                # Trim noisy fields, keep what the UI needs
-                findings.append({
-                    "scan_type": finding.get("scan_type", scan_type),
-                    "severity": finding.get("severity", "info"),
-                    "title": finding.get("title", ""),
-                    "description": (finding.get("description") or "")[:280],
-                    "file_path": finding.get("file_path", ""),
-                    "line_number": finding.get("line_number", 0) or None,
-                    "auto_fixable": bool(finding.get("auto_fixable", False)),
-                })
-        except (json.JSONDecodeError, OSError) as exc:
-            scans.append({"scan_type": scan_type, "error": str(exc)})
+        scan, found = _scan_entry(scan_type, fpath)
+        scans.append(scan)
+        findings.extend(found)
 
     # Sort: severity first, then title alpha
     findings.sort(key=lambda f: (_SEVERITY_RANK.get(f["severity"], 99), f["title"]))

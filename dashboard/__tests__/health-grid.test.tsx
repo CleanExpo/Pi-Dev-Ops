@@ -22,8 +22,8 @@ afterEach(() => cleanup());
 describe("HealthGrid", () => {
   it("LOADED: renders one tile per project with its score", async () => {
     fetchProxyJSON.mockResolvedValue([
-      { project_id: "pi-dev-ops", repo: "CleanExpo/pi-dev-ops", overall_health: 88, scores: {}, findings_count: {}, deployments: {} },
-      { project_id: "restoreassist", repo: "CleanExpo/restoreassist", overall_health: 41, scores: {}, findings_count: {}, deployments: {} },
+      { project_id: "pi-dev-ops", repo: "CleanExpo/pi-dev-ops", overall_health: 88, scores: { security: 88 }, findings_count: {}, deployments: {} },
+      { project_id: "restoreassist", repo: "CleanExpo/restoreassist", overall_health: 41, scores: { security: 41 }, findings_count: {}, deployments: {} },
     ]);
     render(<HealthGrid />);
     expect(await screen.findByRole("button", { name: "pi-dev-ops health 88 out of 100" })).toBeTruthy();

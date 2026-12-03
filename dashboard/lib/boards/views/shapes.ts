@@ -8,6 +8,7 @@ import { completed24h, type MissionControlLive } from "@/lib/control/mission-con
 import type { FabricStatus } from "@/lib/boards/sources/shapes";
 import type { Station } from "@/lib/wall/snapshot";
 import { toEpochMs } from "@/lib/boards/sources/types";
+import { observedScanScore, scanFailure, type ScanScoreRow } from "@/lib/control/scan-score";
 
 export type Tone = "ok" | "warn" | "bad" | "idle" | "none";
 
@@ -72,19 +73,23 @@ export function fabricLanes(status: FabricStatus | null): { lane: string; model:
   return Object.entries(status.lanes).map(([lane, l]) => ({ lane, model: l.model, banned: l.banned }));
 }
 
-export interface ScoredProject { id: string; repo: string; score: number | null }
+/** `failure` names the crashed scans when there is no score because a scan failed. */
+export interface ScoredProject { id: string; repo: string; score: number | null; failure: string | null }
 
 /** A project's scan score, or null when no scan produced one (never the scanner's default). */
 export function scoredProjects(value: unknown): ScoredProject[] | null {
   if (!Array.isArray(value)) return null;
   const out: ScoredProject[] = [];
   for (const raw of value) {
-    const p = raw as { project_id?: unknown; repo?: unknown; overall_health?: unknown; scores?: unknown };
+    const p = raw as { project_id?: unknown; repo?: unknown; overall_health?: unknown; scores?: unknown; scan_errors?: unknown };
     if (typeof p?.project_id !== "string" || typeof p.repo !== "string") continue;
-    const scores = p.scores && typeof p.scores === "object" ? Object.values(p.scores as Record<string, unknown>) : [];
-    const measured = scores.some((v) => typeof v === "number" && Number.isFinite(v));
-    const score = measured && typeof p.overall_health === "number" && Number.isFinite(p.overall_health) ? p.overall_health : null;
-    out.push({ id: p.project_id, repo: p.repo, score });
+    const asMap = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : undefined);
+    const row: ScanScoreRow = {
+      overall_health: typeof p.overall_health === "number" ? p.overall_health : null,
+      scores: asMap(p.scores),
+      scan_errors: asMap(p.scan_errors),
+    };
+    out.push({ id: p.project_id, repo: p.repo, score: observedScanScore(row), failure: scanFailure(row) });
   }
   return out.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
 }

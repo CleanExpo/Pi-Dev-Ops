@@ -39,7 +39,7 @@ describe("scored projects", () => {
       { project_id: "A", repo: "a", overall_health: 100, scores: {} },
       { project_id: "B", repo: "b", overall_health: 61, scores: { security: 61 } },
     ]);
-    expect(rows).toEqual([{ id: "B", repo: "b", score: 61 }, { id: "A", repo: "a", score: null }]);
+    expect(rows).toEqual([{ id: "B", repo: "b", score: 61, failure: null }, { id: "A", repo: "a", score: null, failure: null }]);
   });
 });
 

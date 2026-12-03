@@ -48,6 +48,18 @@ def _read(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def findings_list(data: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The record's findings when every entry is an object, else None (unreadable).
+
+    The one owner of this rule: the health summary and the findings drill-down both
+    call it, so a record like {"findings": [null]} is reported, never scored or crashed on.
+    """
+    raw = data.get("findings")
+    if not isinstance(raw, list) or not all(isinstance(f, dict) for f in raw):
+        return None
+    return raw
+
+
 def _parse_time(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value:
         return None
@@ -101,8 +113,8 @@ def summarise_project(proj: dict[str, Any], result_dir: Path, score_of: ScoreFn)
         if data.get("error"):
             scan_errors[scan_type] = str(data["error"])
             continue
-        raw = data.get("findings")
-        if not isinstance(raw, list):
+        raw = findings_list(data)
+        if raw is None:
             scan_errors[scan_type] = SCAN_UNREADABLE
             continue
         findings_count[scan_type] = len(raw)
@@ -111,7 +123,8 @@ def summarise_project(proj: dict[str, Any], result_dir: Path, score_of: ScoreFn)
     return {
         "project_id": proj["id"],
         "repo": proj["repo"],
-        "overall_health": int(sum(scores.values()) / len(scores)) if scores else 100,
+        # No usable scan means no score (RA-8864): never a default 100 that reads as healthy.
+        "overall_health": int(sum(scores.values()) / len(scores)) if scores else None,
         "scores": scores,
         "findings_count": findings_count,
         "deployments": proj.get("deployments", {}),
