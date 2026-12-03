@@ -42,3 +42,13 @@ def test_failed_worktree_removal_is_logged(tmp_path, monkeypatch, caplog):
          caplog.at_level(logging.WARNING):
         sessions.cleanup_session("w2")
     assert any("locked" in r.getMessage() for r in caplog.records)
+
+
+def test_git_launch_error_is_logged_and_cleanup_continues(tmp_path, monkeypatch, caplog):
+    monkeypatch.setitem(sessions._sessions, "w3", _worker(tmp_path))
+    with patch("subprocess.run", side_effect=FileNotFoundError("git missing")), \
+         patch.object(sessions.persistence, "delete_session_file") as deleted, \
+         caplog.at_level(logging.WARNING):
+        sessions.cleanup_session("w3")
+    deleted.assert_called_once_with("w3")
+    assert any("git missing" in r.getMessage() for r in caplog.records)

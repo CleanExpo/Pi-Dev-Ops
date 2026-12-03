@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import re
-import threading
 import urllib.request as _ur
 from pathlib import Path
 
@@ -15,6 +14,7 @@ from ..auth import require_auth, require_rate_limit
 from ..sessions import create_session
 from .phone_gate_callback import handle_gate_callback
 from .telegram_drain import drain_telegram_update as _drain_telegram_update
+from .telegram_send import telegram_post as _telegram_post, telegram_send as _telegram_send  # noqa: F401
 from .telegram_webhook_secret import require_telegram_secret
 from ..supabase_log import (
     find_accepted_gate_check,
@@ -50,26 +50,6 @@ def _require_internal_webhook_secret(request: Request) -> None:
         raise HTTPException(503, "Internal webhook secret not configured")
     if not internal_secret.accepted(result):
         raise HTTPException(401, "X-Pi-CEO-Secret header required" if result == "missing" else "Invalid secret")
-
-
-def _telegram_send(token: str, chat_id: int | str, text: str) -> None:
-    """Fire-and-forget: send on a daemon thread so a slow Telegram API never stalls the event loop."""
-    threading.Thread(target=_telegram_post, args=(token, chat_id, text), daemon=True).start()
-
-
-def _telegram_post(token: str, chat_id: int | str, text: str) -> None:
-    """Blocking send via the Telegram Bot API; failures are logged, never raised."""
-    payload = json.dumps({"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}).encode()
-    req = _ur.Request(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        data=payload,
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with _ur.urlopen(req, timeout=8):
-            pass
-    except Exception as exc:
-        log.warning("Telegram reply failed: %s", exc)
 
 
 @router.post("/api/webhook", dependencies=[Depends(require_rate_limit)])
@@ -371,6 +351,9 @@ def _workflow_dedup_key(repo: str, sha_full: str) -> str:
 def _load_dedup_set() -> set[str]:
     try:
         raw = json.loads(_DEDUP_FILE.read_text())
+        if not isinstance(raw, list):
+            log.warning("RA-847 dedup store is not a JSON list, starting empty: %s", type(raw).__name__)
+            return set()
         return {item for item in raw if isinstance(item, str) and item}
     except FileNotFoundError:
         return set()

@@ -47,3 +47,14 @@ def test_alert_texts_carry_no_emoji():
     pattern = re.compile("[\u2600-\u27BF\U0001F300-\U0001FAFF]")
     for fn in (webhooks._handle_ack_alert, webhooks._handle_workflow_run):
         assert not pattern.search(inspect.getsource(fn)), fn.__name__
+
+
+def test_thread_start_failure_is_logged_not_raised(caplog):
+    import logging
+
+    from app.server.routes.webhooks import _telegram_send
+
+    with patch("threading.Thread.start", side_effect=RuntimeError("cannot start new thread")), \
+         caplog.at_level(logging.WARNING):
+        _telegram_send("tok", 1, "hello")
+    assert any("cannot start new thread" in r.getMessage() for r in caplog.records)

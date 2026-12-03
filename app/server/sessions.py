@@ -267,6 +267,9 @@ def _remove_worker_worktree(shared: str, workspace: str) -> None:
     except _subprocess.TimeoutExpired:
         _log.warning("git worktree remove timed out after 30s: %s", workspace)
         return
+    except OSError as exc:
+        _log.warning("git worktree remove could not run for %s: %s", workspace, exc)
+        return
     if res.returncode != 0:
         _log.warning("git worktree remove failed (%s) for %s: %s", res.returncode, workspace,
                      (res.stderr or b"").decode(errors="replace").strip())
