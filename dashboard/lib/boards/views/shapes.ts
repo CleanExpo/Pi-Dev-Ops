@@ -8,7 +8,7 @@ import { completed24h, type MissionControlLive } from "@/lib/control/mission-con
 import type { FabricStatus } from "@/lib/boards/sources/shapes";
 import type { Station } from "@/lib/wall/snapshot";
 import { toEpochMs } from "@/lib/boards/sources/types";
-import { observedScanScore, type ScanScoreRow } from "@/lib/control/scan-score";
+import { observedScanScore, scanFailure, type ScanScoreRow } from "@/lib/control/scan-score";
 
 export type Tone = "ok" | "warn" | "bad" | "idle" | "none";
 
@@ -73,7 +73,8 @@ export function fabricLanes(status: FabricStatus | null): { lane: string; model:
   return Object.entries(status.lanes).map(([lane, l]) => ({ lane, model: l.model, banned: l.banned }));
 }
 
-export interface ScoredProject { id: string; repo: string; score: number | null }
+/** `failure` names the crashed scans when there is no score because a scan failed. */
+export interface ScoredProject { id: string; repo: string; score: number | null; failure: string | null }
 
 /** A project's scan score, or null when no scan produced one (never the scanner's default). */
 export function scoredProjects(value: unknown): ScoredProject[] | null {
@@ -88,7 +89,7 @@ export function scoredProjects(value: unknown): ScoredProject[] | null {
       scores: asMap(p.scores),
       scan_errors: asMap(p.scan_errors),
     };
-    out.push({ id: p.project_id, repo: p.repo, score: observedScanScore(row) });
+    out.push({ id: p.project_id, repo: p.repo, score: observedScanScore(row), failure: scanFailure(row) });
   }
   return out.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
 }

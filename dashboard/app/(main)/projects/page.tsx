@@ -5,7 +5,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { fetchProxyJSON } from "@/lib/pi-ceo-fetch";
 import { brisbaneTime } from "@/lib/brisbane-time";
-import { averageObservedScore, observedScanScore, scanFailure } from "@/lib/control/scan-score";
+import { averageObservedScore, observedScanScore, scanFailure, unscoredLabel } from "@/lib/control/scan-score";
 
 interface ProjectHealth {
   project_id: string;
@@ -45,7 +45,9 @@ function healthIndicator(score: number | undefined): string {
   return "●";
 }
 
-function ScoreBar({ score }: { score: number | undefined }) {
+function ScoreBar({ score, failure }: { score: number | undefined; failure?: string }) {
+  // RA-8864: a crashed scan of this type is not the same as one never attempted.
+  if (failure) return <span title={failure} style={{ color: "#F87171", fontFamily: "monospace" }}>scan failed</span>;
   if (score === undefined) return <span style={{ color: "var(--text-muted)", fontFamily: "monospace" }}>not scanned</span>;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -217,7 +219,7 @@ export default function ProjectsPage() {
                   <td className="px-4 py-2.5">
                     {score === null ? (
                       <span title={failure ?? undefined} style={{ color: failure ? "#F87171" : "var(--text-muted)" }}>
-                        {failure ? "scan failed" : "not scanned"}
+                        {unscoredLabel(proj)}
                       </span>
                     ) : (
                       <div className="flex items-center gap-2">
@@ -232,7 +234,7 @@ export default function ProjectsPage() {
                   </td>
                   {SCAN_TYPES.map(st => (
                     <td key={st} className="px-4 py-2.5">
-                      <ScoreBar score={proj.scores[st]} />
+                      <ScoreBar score={proj.scores[st]} failure={proj.scan_errors?.[st]} />
                       {proj.findings_count[st] !== undefined && (
                         <div style={{ color: "var(--text-dim)", fontSize: 10, marginTop: 2 }}>
                           {proj.findings_count[st]} finding{proj.findings_count[st] !== 1 ? "s" : ""}

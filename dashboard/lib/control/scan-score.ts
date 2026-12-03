@@ -29,6 +29,11 @@ export function observedScanScore(row: ScanScoreRow): number | null {
   return measured && isScore(row.overall_health) ? row.overall_health : null;
 }
 
+/** Why a row has no score: a crashed scan is not the same as one that never ran. */
+export function unscoredLabel(row: ScanScoreRow): "scan failed" | "not scanned" {
+  return scanFailure(row) ? "scan failed" : "not scanned";
+}
+
 /** Average of measured scores only; null when no project has been measured. */
 export function averageObservedScore(rows: readonly ScanScoreRow[]): number | null {
   const scores = rows.map(observedScanScore).filter(isScore);

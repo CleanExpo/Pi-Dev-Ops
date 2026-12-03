@@ -9,7 +9,7 @@ import { FixSessionLive } from "./FixSessionLive";
 export { FixSessionLive };
 import { fetchProxyJSON } from "@/lib/pi-ceo-fetch";
 import { useSource } from "@/lib/boards/sources";
-import { averageObservedScore, observedScanScore, scanFailure } from "@/lib/control/scan-score";
+import { averageObservedScore, observedScanScore, scanFailure, unscoredLabel } from "@/lib/control/scan-score";
 
 interface ProjectHealth {
   project_id: string;
@@ -22,10 +22,23 @@ interface ProjectHealth {
   scan_errors?: Record<string, string>;
 }
 
-/** "91/100", or why there is no score: the scan crashed or never ran. */
+/** "91", or why there is no score: the scan crashed or never ran. */
 function scoreText(project: ProjectHealth, score: number | null): string {
-  if (score !== null) return `${score}`;
-  return scanFailure(project) ? "scan failed" : "not scanned";
+  return score !== null ? `${score}` : unscoredLabel(project);
+}
+
+/** The crashed scans behind an empty findings list, from the tile or the drill-down read. */
+function emptyFailure(project: ProjectHealth, data: FindingsResponse): string | null {
+  const failed = data.scans.filter((s) => s.error).map((s) => `${s.scan_type}: ${s.error}`);
+  return failed.length ? failed.join("; ") : scanFailure(project);
+}
+
+/** RA-8864: an empty list is "clean" only when a scan actually measured the project. */
+function emptyFindingsText(project: ProjectHealth, data: FindingsResponse, score: number | null): string {
+  if (data.error) return data.error;
+  const failure = emptyFailure(project, data);
+  if (failure) return `Scan failed, so there are no findings to show: ${failure}`;
+  return score === null ? "No scan has run for this project yet." : "No findings: this project is clean.";
 }
 
 interface Finding {
@@ -186,7 +199,8 @@ export default function HealthGrid() {
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {projects.map((p) => {
               const score = observedScanScore(p);
-              const samples = history.get(p.project_id) ?? (score === null ? [] : [score]);
+              // No score now means no trend: an old line would imply current evidence.
+              const samples = score === null ? [] : history.get(p.project_id) ?? [score];
               return (
                 <button
                   data-mc-data="project-health"
@@ -390,8 +404,8 @@ function ProjectDrillDown({
             </p>
           )}
           {data && data.findings.length === 0 && !loading && (
-            <p className="text-xs" style={{ color: "var(--text-dim)" }}>
-              {data.error ?? "No findings — this project is clean. 🎉"}
+            <p className="text-xs" style={{ color: emptyFailure(project, data) ? "var(--error)" : "var(--text-dim)" }}>
+              {emptyFindingsText(project, data, score)}
             </p>
           )}
           {data && data.findings.length > 0 && (

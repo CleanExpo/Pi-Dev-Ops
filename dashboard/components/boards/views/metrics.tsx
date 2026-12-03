@@ -54,7 +54,10 @@ export function PortfolioBars() {
   const projects = useProjects();
   if (!projects) return <Unexpected what="project health" />;
   const scored = projects.filter((p) => p.score !== null);
-  if (scored.length === 0) return <Nothing text="No project has a measured scan score yet." />;
+  const failed = projects.filter((p) => p.failure).length;
+  if (scored.length === 0) {
+    return <Nothing text={failed ? `No measured scan score: ${failed} project scan${failed === 1 ? "" : "s"} failed.` : "No project has a measured scan score yet."} />;
+  }
   return <Bars max={100} bars={scored.map((p) => ({ label: p.id, value: p.score!, tone: p.score! < WEAK_SCORE ? "bad" as const : undefined }))} />;
 }
 
@@ -66,10 +69,10 @@ export function PortfolioHeat() {
     <div className={styles.heat}>
       {projects.map((p) => (
         <div key={p.id} className={styles.cell} data-weak={p.score !== null && p.score < WEAK_SCORE}
-          title={p.score === null ? `${p.id}: no scan evidence` : `${p.id}: ${p.score}/100`}>
+          title={p.score !== null ? `${p.id}: ${p.score}/100` : p.failure ? `${p.id}: scan failed (${p.failure})` : `${p.id}: no scan evidence`}>
           <span className={styles.truncate}>{p.id}</span>
           <span className={styles.cellScore}>{p.score ?? "—"}</span>
-          <span className={styles.meta}>{p.score === null ? "no scan yet" : p.score < WEAK_SCORE ? "needs attention" : "scan score"}</span>
+          <span className={styles.meta}>{p.score === null ? (p.failure ? "scan failed" : "no scan yet") : p.score < WEAK_SCORE ? "needs attention" : "scan score"}</span>
         </div>
       ))}
     </div>
@@ -87,7 +90,7 @@ export function PortfolioLeaderboard() {
         <div key={p.id} className={styles.row}>
           <span className={styles.meta}>{p.score === null ? "–" : i + 1}</span>
           <span className={styles.truncate}>{p.id}</span>
-          <b>{p.score === null ? "no scan" : p.score}</b>
+          <b title={p.failure ?? undefined}>{p.score === null ? (p.failure ? "scan failed" : "no scan") : p.score}</b>
         </div>
       ))}
     </div>
