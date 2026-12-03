@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 def test_telegram_send_makes_correct_request():
     """_telegram_send POSTs to the correct Telegram Bot API URL."""
-    from app.server.routes.webhooks import _telegram_send
+    from app.server.routes.webhooks import _telegram_post as _telegram_send
 
     mock_response = MagicMock()
     mock_response.__enter__ = lambda s: s
@@ -34,7 +34,7 @@ def test_telegram_send_makes_correct_request():
 
 def test_telegram_send_correct_payload():
     """_telegram_send encodes chat_id, text, and parse_mode correctly."""
-    from app.server.routes.webhooks import _telegram_send
+    from app.server.routes.webhooks import _telegram_post as _telegram_send
 
     captured_data = {}
 
@@ -55,7 +55,7 @@ def test_telegram_send_correct_payload():
 
 def test_telegram_send_swallows_network_error():
     """_telegram_send does not raise on network failure (fire-and-forget)."""
-    from app.server.routes.webhooks import _telegram_send
+    from app.server.routes.webhooks import _telegram_post as _telegram_send
 
     with patch("urllib.request.urlopen", side_effect=OSError("network down")):
         # Must not raise — fire-and-forget
@@ -64,7 +64,7 @@ def test_telegram_send_swallows_network_error():
 
 def test_telegram_send_string_chat_id():
     """_telegram_send accepts string chat IDs."""
-    from app.server.routes.webhooks import _telegram_send
+    from app.server.routes.webhooks import _telegram_post as _telegram_send
 
     mock_response = MagicMock()
     mock_response.__enter__ = lambda s: s

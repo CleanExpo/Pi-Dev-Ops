@@ -15,6 +15,11 @@ interface ProjectHealth {
   deployments: Record<string, string>;
 }
 
+interface ScanFeedback {
+  ok: boolean;
+  text: string;
+}
+
 const SCAN_TYPES = ["security", "code_quality", "dependencies", "deployment_health"] as const;
 const SCAN_LABELS: Record<string, string> = {
   security: "Security",
@@ -54,6 +59,7 @@ export default function ProjectsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [scanning, setScanning] = useState(false);
+  const [scanResult, setScanResult] = useState<ScanFeedback | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const fetchHealth = useCallback(async () => {
@@ -81,17 +87,24 @@ export default function ProjectsPage() {
 
   async function triggerScan(projectId?: string) {
     setScanning(true);
+    setScanResult(null);
     try {
-      await fetch("/api/pi-ceo/api/scan", {
+      const res = await fetch("/api/pi-ceo/api/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: projectId, dry_run: false }),
       });
+      if (!res.ok) {
+        const detail = await res.text().catch(() => "");
+        setScanResult({ ok: false, text: `Scan refused: HTTP ${res.status}${detail ? ` ${detail.slice(0, 120)}` : ""}` });
+        return;
+      }
+      setScanResult({ ok: true, text: "Scan started. Scores refresh as each project finishes." });
       setTimeout(fetchHealth, 5000);
-    } catch {
-      // scan runs async, ignore errors here
+    } catch (e) {
+      setScanResult({ ok: false, text: `Scan request failed: ${e instanceof Error ? e.message : String(e)}` });
     } finally {
-      setTimeout(() => setScanning(false), 2000);
+      setScanning(false);
     }
   }
 
@@ -137,6 +150,15 @@ export default function ProjectsPage() {
           >
             {scanning ? "SCANNING…" : "SCAN ALL"}
           </button>
+          {scanResult && (
+            <span
+              role={scanResult.ok ? "status" : "alert"}
+              className="font-mono text-[10px]"
+              style={{ color: scanResult.ok ? "#4ADE80" : "#F87171" }}
+            >
+              {scanResult.text}
+            </span>
+          )}
           <button
             onClick={fetchHealth}
             className="font-mono text-[10px] px-3 py-1"

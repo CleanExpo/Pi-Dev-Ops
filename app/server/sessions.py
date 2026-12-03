@@ -258,16 +258,24 @@ async def kill_session(sid):
     return True
 
 
-def cleanup_session(sid):
+def _remove_worker_worktree(shared: str, workspace: str) -> None:
+    """RA-1029: deregister a worker's git worktree; bounded and logged, never raises."""
     import subprocess as _subprocess  # noqa: PLC0415 — local import avoids top-level cycle risk
+    cmd = ["git", "-C", shared, "worktree", "remove", "--force", workspace]
+    try:
+        res = _subprocess.run(cmd, capture_output=True, timeout=30)
+    except _subprocess.TimeoutExpired:
+        _log.warning("git worktree remove timed out after 30s: %s", workspace)
+        return
+    if res.returncode != 0:
+        _log.warning("git worktree remove failed (%s) for %s: %s", res.returncode, workspace,
+                     (res.stderr or b"").decode(errors="replace").strip())
+
+
+def cleanup_session(sid):
     s = _sessions.pop(sid, None)
     if s and s.workspace and os.path.exists(s.workspace):
-        # RA-1029: deregister git worktree before removing the directory for worker sessions
         if s.shared_workspace and s.parent_session_id:
-            _subprocess.run(
-                ["git", "-C", s.shared_workspace, "worktree", "remove",
-                 "--force", s.workspace],
-                capture_output=True,
-            )
+            _remove_worker_worktree(s.shared_workspace, s.workspace)
         shutil.rmtree(s.workspace, ignore_errors=True)
     persistence.delete_session_file(sid)
