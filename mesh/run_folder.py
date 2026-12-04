@@ -131,6 +131,17 @@ def _retire(worktree: Path, common: Callable[[], Optional[Path]]) -> None:
         pass
 
 
+def _hand_over(worktree: Path, aside: Path, doomed: Path, proof: Path,
+               forget: Callable[[Path], None]) -> bool:
+    """The folder moved aside, proven again: git forgets the worktree at the run's now empty
+    path, and only once its admin folder is gone is the folder renamed on to be emptied."""
+    if not run_delete.proven(proof, aside):
+        return False
+    forget(worktree)
+    admin = _gitdir(aside)
+    return admin is not None and not admin.exists() and _move(aside, doomed)
+
+
 def remove(worktree: Path, forget: Callable[[Path], None],
            common: Callable[[], Optional[Path]]) -> bool:
     """Take a run's folder away; True only once nothing is left of it under any of its names.
@@ -163,13 +174,8 @@ def remove(worktree: Path, forget: Callable[[Path], None],
             return False
         if not (run_delete.record(proof, worktree) and _move(worktree, aside)):
             return False
-    if os.path.lexists(aside):
-        if not run_delete.proven(proof, aside):
-            return False
-        forget(worktree)
-        admin = _gitdir(aside)
-        if admin is None or admin.exists() or not _move(aside, doomed):
-            return False
+    if os.path.lexists(aside) and not _hand_over(worktree, aside, doomed, proof, forget):
+        return False
     if os.path.lexists(doomed) and not run_delete.delete(doomed, proof, REMOVE_BUDGET_S, lost):
         return False
     _retire(worktree, common)
