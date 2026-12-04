@@ -94,7 +94,12 @@ def outcome_lost(_runner, _wt, path) -> None:
     path.write_text(json.dumps({**entry, "ending": True}))
 
 
-STUCK = [(stale_index_lock, "stale_index_lock"), (lost_git_file, "git_metadata_missing"),
+def hands_off_origin(runner, _wt, _path) -> None:
+    """The clone now points at a repository no agent may change (UNI-3772)."""
+    git(runner.repo, "config", "remote.origin.url", "https://github.com/CleanExpo/CCW-CRM.git")
+
+
+STUCK = [(hands_off_origin, "repo_hands_off"), (stale_index_lock, "stale_index_lock"), (lost_git_file, "git_metadata_missing"),
          (lost_admin_folder, "git_metadata_missing"), (lost_files, "files_missing"),
          (unproven_agent, "run_not_proven_dead"), (unreadable, "journal_unreadable"),
          (outcome_lost, "outcome_unknown")]

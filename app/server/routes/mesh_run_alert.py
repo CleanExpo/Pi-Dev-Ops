@@ -35,6 +35,7 @@ MEANING = {
     "run_not_proven_dead": "The runner cannot prove the run or its agent has stopped.",
     "server_refused_release": "The server keeps refusing the run's final update.",
     "reconcile_failed": "Settling the run raised an error.",
+    "repo_hands_off": "The run's repository is hands-off, or its origin cannot be read, so nothing in it is touched.",
 }
 
 
