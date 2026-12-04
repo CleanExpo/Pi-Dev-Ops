@@ -1,0 +1,7 @@
+{"criteria": [
+  {"id": "D1", "text": "The findings file records the root cause of both faults", "recipe": "grep -q 'ROOT CAUSE' '/Users/phill-mac/Library/Application Support/Claude/side-session-notes/local_e7f9ac48-64ef-4ee8-9008-9ef396a07add/ra-7955-findings.md'"},
+  {"id": "T1", "text": "Lost-login tests pass on this tree and fail on the old tree for the expected reason", "recipe": "'/Volumes/Mini Mini 2T Storage/hot/scratch/pdo-ra7955-venv/bin/python' .claude/done/work/w_6adcf64e7558/checks.py redgreen", "timeout": 600},
+  {"id": "T2", "text": "Every mesh test file passes", "recipe": "'/Volumes/Mini Mini 2T Storage/hot/scratch/pdo-ra7955-venv/bin/python' .claude/done/work/w_6adcf64e7558/checks.py suite", "timeout": 400},
+  {"id": "T3", "text": "Only the preflight, its test and Done records differ from main", "recipe": "'/Volumes/Mini Mini 2T Storage/hot/scratch/pdo-ra7955-venv/bin/python' .claude/done/work/w_6adcf64e7558/checks.py scope", "timeout": 120},
+  {"id": "T4", "text": "ruff 0.15.10 passes on the changed files", "recipe": "'/Volumes/Mini Mini 2T Storage/hot/scratch/pdo-ra7955-venv/bin/python' .claude/done/work/w_6adcf64e7558/checks.py lint", "timeout": 120}
+]}
