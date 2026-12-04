@@ -1,0 +1,12 @@
+{
+  "schema": "done/1",
+  "work_id": "w_17373154f009",
+  "contract_digest": "6962281bf07bc9faed092afff9128bddf818f9a9a0616db60025f55a3f75d617",
+  "baseline_head": "da9a2063f82a17e7f76b0ee33ee5caa631542f8d",
+  "identity_key": "phillmcgurk/ra-7955-runner-off-detached-drive@/Users/phill-mac/Pi-Dev-Ops/.git/worktrees/pdo-ra-7955",
+  "locked_at_utc": "2026-12-04T00:47:29Z",
+  "criteria_count": 5,
+  "recipe_pins": {
+    "work/w_17373154f009/checks.py": "4e5ac8ca20a926278d903124e904e41f431ed7c0202a18966d2305f78146941e"
+  }
+}
