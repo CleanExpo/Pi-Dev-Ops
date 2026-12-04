@@ -36,6 +36,7 @@ import run_record
 PROBE_PROMPT = ("Create a file named {name} in the current directory containing "
                 "the single word ok. Do not do anything else. Do not commit.")
 UNTRUSTED = "has not been trusted"
+LOGIN_LOST = ("Please run /login", "OAuth session expired")  # RA-7955
 AGENT_TIMEOUT = 300
 
 
@@ -57,6 +58,12 @@ def untrusted(repo_dir: Path, agent_cmd: str) -> str:
     """The hold reason for a workspace Claude Code has not trusted, and its fix."""
     return (f"agent workspace not trusted: re-run mesh/bootstrap.sh, "
             f"or run `{agent_cmd}` once in {repo_dir} and accept")
+
+
+def signed_out(agent_cmd: str) -> str:
+    """The hold reason for a login the agent no longer has, and its fix. Under 120
+    characters: the fleet wall cuts a hold reason there."""
+    return f"agent login expired or missing: run `{agent_cmd} auth login` on this machine"
 
 
 def agent_writes(repo_dir: Path, agent_cmd: str,
@@ -112,7 +119,11 @@ def _probe(worktree: Path, repo_dir: Path, agent_cmd: str,
         return untrusted(repo_dir, agent_cmd)
     if agent.returncode != 0:  # RA-7930: an exhausted quota holds until its reset, named
         until = quota.quota_reset(said, time.time())
-        return quota.problem(until) if until is not None else f"agent exited {agent.returncode}"
+        if until is not None:
+            return quota.problem(until)
+        if any(words in said for words in LOGIN_LOST):  # RA-7955: not just "agent exited 1"
+            return signed_out(agent_cmd)
+        return f"agent exited {agent.returncode}"
     if not probe.is_file() or probe.read_text(errors="replace").strip().lower() != "ok":
         return "agent could not write a file"
     return ""

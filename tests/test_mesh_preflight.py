@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 sys.path.insert(0, str(REPO_ROOT / "mesh"))
@@ -27,7 +29,7 @@ UNTRUSTED_WARNING = ("Ignoring 37 permissions.allow entries from .claude/setting
 
 
 def fake_run(agent_writes: bool, stderr: str = "", *, content: str = "ok", exit_code: int = 0,
-             tracked: dict[str, str] | None = None):
+             tracked: dict[str, str] | None = None, stdout: str = ""):
     """git creates the worktree, holding any `tracked` files; the agent writes the
     file its prompt names, or not, and exits `exit_code`."""
     calls = []
@@ -41,7 +43,7 @@ def fake_run(agent_writes: bool, stderr: str = "", *, content: str = "ok", exit_
         elif cmd[0] == "claude":
             if agent_writes:
                 (Path(cwd) / re.search(r"named (\S+) in", cmd[2]).group(1)).write_text(content)
-            return subprocess.CompletedProcess(cmd, exit_code, stdout="", stderr=stderr)
+            return subprocess.CompletedProcess(cmd, exit_code, stdout=stdout, stderr=stderr)
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr=stderr)
 
     run.calls = calls
@@ -86,6 +88,22 @@ def test_a_probe_file_already_in_the_repo_does_not_pass_for_the_agent():
 def test_an_agent_that_writes_but_exits_non_zero_fails():
     assert pf.agent_writes(REPO, "claude", run=fake_run(agent_writes=True, exit_code=1)) \
         == "agent exited 1"
+
+
+# Printed on stdout, exit 1, by a logged-out `claude -p` on the Mac mini, 04/12/2026.
+LOGGED_OUT = "Not logged in · Please run /login"
+# The last words of 57 preflight transcripts on the Mini, 28/11/2026. Read there; not reproduced.
+LOGIN_EXPIRED = "Failed to authenticate: OAuth session expired and could not be refreshed"
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+@pytest.mark.parametrize("said", [LOGGED_OUT, LOGIN_EXPIRED])
+def test_a_lost_login_is_named_not_reported_as_an_exit_code(said, stream):
+    """RA-7955: the Mini held more than 1100 polls reading only "agent exited 1"."""
+    run = fake_run(agent_writes=False, exit_code=1, **{stream: said})
+    problem = pf.agent_writes(REPO, "claude", run=run)
+    assert problem == "agent login expired or missing: run `claude auth login` on this machine"
+    assert len(problem) <= 120  # the fleet wall cuts a hold reason there
 
 
 def test_an_agent_that_writes_the_wrong_thing_fails():
