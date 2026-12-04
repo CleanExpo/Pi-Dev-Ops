@@ -20,9 +20,13 @@ folder that moved or was replaced, after a stop between the last removal and the
 and whenever the mark will not come off. A mark beside the very folder the record names
 is a walk that was cut off, and is carried on.
 
-Windows offers no such handles: there the tree is walked by path, a junction or link is
-removed rather than entered, a swap made during the walk can be followed, and a folder
-that vanishes mid-walk keeps its mark because nothing can show where it went.
+Windows offers no such handles: there the tree is walked by path. Each directory is held
+(win_pin) while it is listed and emptied, so neither it nor anything above it can be
+renamed or removed meanwhile, and once listed it must still be the directory looked at,
+and no link. A junction or link is removed, never entered. A folder gone before it was
+held keeps its mark, because nothing can show where it went. Not stopped: something that
+itself empties a directory the walk has listed and then turns it into a junction where it
+stands, through an attributes-only handle.
 """
 from __future__ import annotations
 
@@ -35,6 +39,7 @@ from pathlib import Path
 from typing import Optional
 
 import run_settle
+import win_pin
 
 _PROBE = ".mesh-still-here"
 
@@ -189,16 +194,26 @@ def _unlink(path: str, info: os.stat_result) -> None:
             os.unlink(path)
 
 
+def _unchanged(path: str, looked: os.stat_result) -> None:
+    """What is at `path` is still the directory that was looked at, and still no link."""
+    now = os.lstat(path)
+    _same(now, looked)
+    if is_link(now):
+        raise OSError("a directory became a link while it was being removed")
+
+
 def _empty_path(path: str, deadline: float, expect: Optional[int] = None) -> None:
     """The walk by path, for Windows: bottom up, never through a link or junction."""
     info = os.lstat(path)
     if expect is not None and info.st_ino != expect:
         raise OSError("not the folder that was moved aside")
     if stat.S_ISDIR(info.st_mode) and not is_link(info):
-        with os.scandir(path) as found:
-            children = [child.path for child in found]
-        for child in children:
-            _empty_path(child, deadline)
+        with win_pin.held(path):
+            with os.scandir(path) as found:
+                children = [child.path for child in found]
+            _unchanged(path, info)  # what is held now, and was listed, is what was looked at
+            for child in children:
+                _empty_path(child, deadline)
         _same(os.lstat(path), info)
         os.rmdir(path)
     else:

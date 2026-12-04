@@ -65,6 +65,7 @@ def test_the_walk_by_path_never_enters_a_directory_that_counts_as_a_link(run_del
     assert (junction / "keep").read_text() == "x"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="on Windows the walk holds the directory: test_mesh_run_folder_pin.py")
 def test_the_walk_by_path_does_not_remove_a_directory_swapped_in_under_a_name(run_delete, monkeypatch, tmp_path):
     inner = tmp_path / "tree" / "inner"
     inner.mkdir(parents=True)
@@ -82,6 +83,7 @@ def test_the_walk_by_path_does_not_remove_a_directory_swapped_in_under_a_name(ru
     assert inner.is_dir()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="on Windows the walk holds the folder: test_mesh_run_folder_pin.py")
 def test_a_folder_that_vanishes_during_the_walk_by_path_is_marked_lost(run_delete, monkeypatch, tmp_path):
     tree, mark = tmp_path / "tree.deleting", tmp_path / "tree.lost"
     (tree / "inner").mkdir(parents=True)
