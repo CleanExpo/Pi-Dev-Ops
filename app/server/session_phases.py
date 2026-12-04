@@ -1564,7 +1564,7 @@ async def _phase_push(session, total_phases: int) -> tuple[list[str], bool]:
             for c in commits:
                 em(session, "system", f"  {c}")
             try:
-                github_token = resolved_github_token()
+                github_token = resolved_github_token(repo=session.repo_url)
                 git_env = git_auth_env()
             except GitAuthError as exc:
                 em(session, "error", f"  Push blocked: {exc.reason}")

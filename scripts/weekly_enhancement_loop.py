@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from app.server import config_loader  # noqa: E402
+from app.server import config_loader, hands_off_repos  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("weekly-enhancement-loop")
@@ -125,12 +125,12 @@ def _kill_switch_tripped() -> str | None:
 
 def load_repos() -> list[str]:
     data = json.loads(REGISTRY.read_text(encoding="utf-8"))
-    repos = sorted({str(project["repo"]) for project in data["projects"]})
+    repos = sorted({str(p["repo"]) for p in data["projects"] if not hands_off_repos.is_hands_off(p["repo"])})
     return [validate_repo(repo) for repo in repos]
 
 
 def validate_repo(repo: str) -> str:
-    if not isinstance(repo, str) or not REPO_RE.fullmatch(repo):
+    if not isinstance(repo, str) or not REPO_RE.fullmatch(repo) or hands_off_repos.is_hands_off(repo):
         raise ValueError(f"invalid repository input: {repo!r}")
     data = json.loads(REGISTRY.read_text(encoding="utf-8"))
     registered = {str(project.get("repo", "")) for project in data.get("projects", [])}

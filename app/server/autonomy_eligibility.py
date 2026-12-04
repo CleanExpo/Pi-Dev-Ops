@@ -21,6 +21,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from app.server.hands_off_repos import REFUSAL, ticket_is_hands_off
+
 READY_STATUS_NAME = "Ready for Pi-Dev"
 TODO_STATUS_NAME = "Todo"
 BLOCKED_STATUS_NAME = "Pi-Dev: Blocked"
@@ -108,10 +110,17 @@ def recent_session_starts(issue: Mapping[str, Any], now: datetime | None = None)
     )
 
 
+def _project_repo(issue: Mapping[str, Any]) -> str:
+    """The registry's repository for the ticket's project. An unreadable registry raises."""
+    project_id = issue_project_id(issue)
+    return registry_repos().get(project_id, "") if project_id else ""
+
+
 def claim_refusal(issue: Mapping[str, Any], now: datetime | None = None) -> str | None:
     """Why no executor may claim this issue now, or None when nothing forbids it.
 
-    Reasons: ``blocked-reason`` (a pi-dev:blocked-reason:* label — a human must
+    Reasons: ``hands-off-repo`` (the ticket's project, or a repository it names,
+    is on the founder's hands-off list in ``hands_off_repos.py``), ``blocked-reason`` (a pi-dev:blocked-reason:* label — a human must
     clear it, because teams without a Blocked state park failures in Todo, which
     the mesh lane reads), ``blocked-by`` (an open blockedBy relation),
     ``recently-blocked`` (moved to Pi-Dev: Blocked within 24h), ``repeat-claim``
@@ -120,6 +129,8 @@ def claim_refusal(issue: Mapping[str, Any], now: datetime | None = None) -> str 
     count as absent.
     """
     now = now or datetime.now(timezone.utc)
+    if ticket_is_hands_off(issue, _project_repo(issue)):
+        return REFUSAL
     if any(name.startswith(BLOCKED_REASON_PREFIX) for name in issue_label_names(issue)):
         return "blocked-reason"
     if any(k in issue and not isinstance(issue[k], Mapping) for k in _GUARD_CONNECTIONS):

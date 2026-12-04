@@ -36,6 +36,7 @@ def _make_session(tmp_path: Path):
     (ws / "main.py").write_text("print('x')\n")
     return types.SimpleNamespace(
         id="23a6e82e840f0000",
+        repo_url=REMOTE,
         workspace=str(ws),
         evaluator_score=9,
         evaluator_confidence=88,

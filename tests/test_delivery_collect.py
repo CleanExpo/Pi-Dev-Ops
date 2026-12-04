@@ -158,7 +158,7 @@ def test_t10_import_pulls_in_no_write_helper(module: str) -> None:
 
 
 ALLOWED_ATTRS = {"autonomy": {"_gql"}, "ticket_sweeper_io": {"github_get"}, "vercel_monitor": {"_vercel_get"},
-                 "autonomy_linear_rate": {"linear_rate_limited"}, "config_loader": {"PROJECTS_JSON"}}
+                 "autonomy_linear_rate": {"linear_rate_limited"}, "config_loader": {"PROJECTS_JSON"}, "hands_off_repos": {"is_hands_off"}}
 STDLIB_OK = {"__future__", "json", "logging", "os", "re", "time", "dataclasses", "pathlib", "typing", "collections.abc", "datetime"}
 COLLECT_NAMES = {"_REPO", "MissingCommit", "Tick", "Unknown", "_skipped"}
 FIELD_NAMES = set(vars(__import__("app.server.delivery_collect_fields", fromlist=["x"])))

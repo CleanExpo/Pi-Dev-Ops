@@ -33,7 +33,7 @@ import plan_lane  # noqa: E402
 import ship_run  # noqa: E402
 from fleet_state import active_agent_count, next_work  # noqa: E402
 from prompt import build_prompt  # noqa: E402
-from repo_guard import repo_dir_for, repo_dir_problem, repo_roots  # noqa: E402
+from repo_guard import claim_repo_dir, repo_dir_problem, repo_roots  # noqa: E402
 import claim_lifecycle  # noqa: E402
 import left_running  # noqa: E402
 import node_health  # noqa: E402
@@ -132,10 +132,7 @@ def default_repo_dir_problem() -> str:
 
 def _repo_dir_for(claim: dict) -> Path:
     """Resolve a claim repo directory; a named `repo` is never built in another repo (W1b)."""
-    if claim.get("repo") and not claim.get("repo_dir"):
-        return repo_dir_for(claim["repo"], DEFAULT_REPO_DIR, REPOS_ROOT)
-    value = claim.get("repo_dir") or str(DEFAULT_REPO_DIR)
-    return Path(value).expanduser().resolve()
+    return claim_repo_dir(claim, DEFAULT_REPO_DIR, REPOS_ROOT)
 
 
 def _fail_claim(plan: dict, linear_id: str, branch: str, error: str) -> dict:
