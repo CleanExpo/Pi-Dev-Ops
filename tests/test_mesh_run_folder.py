@@ -145,6 +145,24 @@ def test_a_kept_marker_that_cannot_be_written_holds_the_removal(runner, monkeypa
     assert removed == [] and sent == [] and len(journals(runner)) == 1
 
 
+def test_a_journal_that_says_kept_is_never_committed_from_again(runner, monkeypatch, tmp_path):
+    """The second guard: even a folder still at the run's own path, files since gone, is left."""
+    sys.path.insert(0, str(REPO_ROOT / "mesh"))
+    import run_folder
+
+    seed(runner)
+    entry, wt, _path = orphan(runner, tmp_path, format=run_folder.FORMAT)
+    with monkeypatch.context() as patch:
+        patch.setattr(runner.claim_lifecycle, "remove_worktree", lambda *a: False)
+        reconcile(runner)
+    (wt / "src" / "a.txt").unlink()  # whatever removed it, after the work was kept
+
+    reconcile(runner)
+
+    assert show(runner.repo, entry["branch"], "src/a.txt") == "a\n"
+    assert show(runner.repo, entry["branch"], "wip.txt") == "unsaved\n"
+
+
 # ── damage that is already there ─────────────────────────────────────────────
 
 @pytest.mark.parametrize("staged", [False, True], ids=["unstaged", "staged"])

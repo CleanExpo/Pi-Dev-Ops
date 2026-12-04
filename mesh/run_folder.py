@@ -7,13 +7,19 @@ that, whatever cut the removal off (a time bound, Ctrl-C, SIGKILL, power):
 
   * KEEP RUNS AT MOST ONCE. `preserve` journals `kept` before any removal may start, and
     a journal that says `kept` is never committed from again.
-  * NOTHING IS DELETED AT THE RUN'S OWN PATH. `remove` renames the folder aside
+  * A RUN FOLDER IS MOVED ASIDE BEFORE IT IS EMPTIED. `remove` renames it
     (`<name>.removing`), has git forget that one worktree, renames it again
-    (`<name>.deleting`) and only then empties it, against a time budget. The names and
-    one record are the whole state, so the next attempt resumes where the last one stopped.
-  * ONLY A PROVEN FOLDER IS MOVED. The repository itself must list it as an unlocked
-    linked worktree at that path, and its identity is recorded in the repository's git
-    folder before the first rename (run_delete). Anything else is left where it is.
+    (`<name>.deleting`) and only then empties it, against a time budget. The names, one
+    record and the mark below are the whole state, so the next attempt resumes where the
+    last one stopped.
+  * A FOLDER IS PROVEN BEFORE IT IS MOVED. The repository itself must list it as an
+    unlocked linked worktree at that path, and its identity is recorded in the
+    repository's git folder before the first rename (run_delete). Looking and renaming are
+    two steps: something swapped in between them is renamed, then left, because its
+    identity does not match.
+
+  * A FOLDER THAT MOVED IS NOT GONE. If the folder being emptied turns out to exist
+    somewhere else, run_delete leaves `<name>.lost` and the run stays held.
 
 A folder left by a runner older than this has no such proof. Its journal carries no
 `format`, so tracked files missing from it are never committed: the run is held and
@@ -133,6 +139,9 @@ def remove(worktree: Path, forget: Callable[[Path], None],
     any kind, which git refuses to delete. A link at the run's path is never touched."""
     aside = worktree.with_name(f"{worktree.name}.removing")
     doomed = worktree.with_name(f"{worktree.name}.deleting")
+    lost = worktree.with_name(f"{worktree.name}.lost")
+    if os.path.lexists(lost):  # only a person can say where the folder went
+        return False
     moved = os.path.lexists(aside) or os.path.lexists(doomed)
     present = os.path.lexists(worktree)
     if present:
@@ -161,7 +170,7 @@ def remove(worktree: Path, forget: Callable[[Path], None],
         admin = _gitdir(aside)
         if admin is None or admin.exists() or not _move(aside, doomed):
             return False
-    if os.path.lexists(doomed) and not run_delete.delete(doomed, proof, REMOVE_BUDGET_S):
+    if os.path.lexists(doomed) and not run_delete.delete(doomed, proof, REMOVE_BUDGET_S, lost):
         return False
     _retire(worktree, common)
     return True

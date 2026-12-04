@@ -65,6 +65,48 @@ def test_the_walk_by_path_never_enters_a_directory_that_counts_as_a_link(run_del
     assert (junction / "keep").read_text() == "x"
 
 
+def test_the_walk_by_path_does_not_remove_a_directory_swapped_in_under_a_name(run_delete, monkeypatch, tmp_path):
+    inner = tmp_path / "tree" / "inner"
+    inner.mkdir(parents=True)
+    (inner / "one").write_text("x")
+    real = os.unlink
+
+    def unlink_then_swap(path, *args, **kwargs):
+        real(path, *args, **kwargs)
+        os.rename(inner, tmp_path / "was-inner")
+        os.mkdir(inner)
+
+    monkeypatch.setattr(os, "unlink", unlink_then_swap)
+    with pytest.raises(OSError):
+        run_delete._empty_path(str(tmp_path / "tree"), time.monotonic() + 60)
+    assert inner.is_dir()
+
+
+def test_a_folder_that_vanishes_during_the_walk_by_path_is_marked_lost(run_delete, monkeypatch, tmp_path):
+    tree, mark = tmp_path / "tree.deleting", tmp_path / "tree.lost"
+    (tree / "inner").mkdir(parents=True)
+    (tree / "inner" / "one").write_text("x")
+    identity = os.lstat(tree).st_ino
+    real = os.unlink
+
+    def unlink_then_move(path, *args, **kwargs):
+        real(path, *args, **kwargs)
+        os.rename(tree, tmp_path / "away")
+
+    monkeypatch.setattr(os, "unlink", unlink_then_move)
+    with pytest.raises(OSError):
+        run_delete._walk_by_path(str(tree), identity, time.monotonic() + 60, mark)
+    assert mark.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a file symlink needs a privilege on Windows")
+def test_the_lost_mark_is_never_written_through_a_link(run_delete, tmp_path):
+    mark = tmp_path / "tree.lost"
+    mark.symlink_to(tmp_path / "somewhere-else")
+    run_delete._leave(mark, "tree")
+    assert not (tmp_path / "somewhere-else").exists() and mark.is_symlink()
+
+
 def test_a_windows_junction_counts_as_a_link(run_delete):
     junction = types.SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x400)
     folder = types.SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x10)
@@ -73,7 +115,7 @@ def test_a_windows_junction_counts_as_a_link(run_delete):
 
 def test_nothing_is_deleted_without_a_record_of_the_folder(run_delete, tmp_path):
     tree, outside = tree_with_a_link(tmp_path)
-    assert run_delete.delete(tree, tmp_path / "no-record", 60) is False
+    assert run_delete.delete(tree, tmp_path / "no-record", 60, tmp_path / "mark") is False
     assert (tree / "sub" / "read-only").exists() and (outside / "keep").exists()
 
 
@@ -81,7 +123,7 @@ def test_a_recorded_folder_is_deleted_and_its_link_target_kept(run_delete, tmp_p
     tree, outside = tree_with_a_link(tmp_path)
     proof = tmp_path / "proofs" / tree.name
     assert run_delete.record(proof, tree)
-    assert run_delete.delete(tree, proof, 60) is True
+    assert run_delete.delete(tree, proof, 60, tmp_path / "mark") is True
     assert not os.path.lexists(tree) and (outside / "keep").read_text() == "x"
 
 
