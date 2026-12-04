@@ -18,8 +18,9 @@ that, whatever cut the removal off (a time bound, Ctrl-C, SIGKILL, power):
     two steps: something swapped in between them is renamed, then left, because its
     identity does not match.
 
-  * A FOLDER THAT MOVED IS NOT GONE. If the folder being emptied turns out to exist
-    somewhere else, run_delete leaves `<name>.lost` and the run stays held.
+  * A FOLDER THAT MOVED IS NOT GONE. run_delete puts a `<name>.lost` mark on before it
+    empties and takes it off only once it can account for the folder. A marked run with
+    nothing at its removal name stays held until a person deletes the mark.
 
 A folder left by a runner older than this has no such proof. Its journal carries no
 `format`, so tracked files missing from it are never committed: the run is held and
@@ -151,7 +152,7 @@ def remove(worktree: Path, forget: Callable[[Path], None],
     aside = worktree.with_name(f"{worktree.name}.removing")
     doomed = worktree.with_name(f"{worktree.name}.deleting")
     lost = worktree.with_name(f"{worktree.name}.lost")
-    if os.path.lexists(lost):  # only a person can say where the folder went
+    if os.path.lexists(lost) and not os.path.lexists(doomed):  # only a person can say where it went
         return False
     moved = os.path.lexists(aside) or os.path.lexists(doomed)
     present = os.path.lexists(worktree)

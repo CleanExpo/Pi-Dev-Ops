@@ -8,6 +8,7 @@ moved, and not in one that was removed.
 # ruff: noqa: F811
 from __future__ import annotations
 
+import errno
 import os
 import sys
 from pathlib import Path
@@ -116,6 +117,109 @@ def test_a_removal_that_merely_runs_out_of_time_leaves_no_mark(runner, monkeypat
         assert remove(runner, wt) is False
     assert not mark(wt).exists()
     assert remove(runner, wt) is True
+
+
+def refuse_creating(patch, wanted: Path, full: list) -> None:
+    """While `full` holds anything, the disk will not create `wanted`."""
+    real = os.open
+
+    def hooked(path, flags, *args, **kwargs):
+        if full and str(path) == str(wanted) and flags & os.O_CREAT:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(path, flags, *args, **kwargs)
+
+    patch.setattr(os, "open", hooked)
+
+
+def stop_part_way(runner, monkeypatch, wt: Path) -> None:
+    """Leave `wt` half emptied under its removal name, as a spent time budget does."""
+    for number in range(3):
+        (wt / f"file-{number}").write_text("x")
+    with monkeypatch.context() as patch:
+        patch.setattr(runner.claim_lifecycle.run_folder, "REMOVE_BUDGET_S", 0.0)
+        assert remove(runner, wt) is False
+
+
+def test_a_move_the_disk_will_not_let_us_note_afterwards_still_holds_the_run(runner, monkeypatch, tmp_path):
+    """The disk fills as the folder goes: whatever holds the run has to be there already."""
+    _entry, wt, _path = orphan(runner, tmp_path)
+    doomed, escaped = names(wt, tmp_path)
+    with monkeypatch.context() as patch:
+        full: list = []
+        refuse_creating(patch, mark(wt), full)
+        done = once(patch, "unlink", while_emptying, lambda: (os.rename(doomed, escaped), full.append(True)))
+        assert remove(runner, wt) is False
+    assert done and escaped.is_dir() and mark(wt).exists()
+    assert remove(runner, wt) is False
+
+
+def test_nothing_is_emptied_until_the_run_has_been_marked(runner, monkeypatch, tmp_path, capsys):
+    _entry, wt, _path = orphan(runner, tmp_path)
+    doomed, _escaped = names(wt, tmp_path)
+    (wt / "waits-for-the-mark").write_text("x")
+    with monkeypatch.context() as patch:
+        refuse_creating(patch, mark(wt), [True])
+        assert remove(runner, wt) is False
+    assert (doomed / "waits-for-the-mark").exists()
+    assert "held until" not in capsys.readouterr().err
+    assert remove(runner, wt) is True and not mark(wt).exists()
+
+
+def test_a_folder_moved_just_before_the_walk_opens_it_holds_the_run(runner, monkeypatch, tmp_path):
+    _entry, wt, _path = orphan(runner, tmp_path)
+    doomed, escaped = names(wt, tmp_path)
+    with monkeypatch.context() as patch:
+        done = once(patch, "open", lambda path, kwargs: path == doomed.name and "dir_fd" in kwargs,
+                    lambda: os.rename(doomed, escaped))
+        assert remove(runner, wt) is False
+    assert done and escaped.is_dir() and mark(wt).exists()
+    assert remove(runner, wt) is False
+
+
+def test_a_walk_cut_off_with_its_mark_still_on_is_carried_on(runner, monkeypatch, tmp_path):
+    """A killed process leaves the mark behind; the folder still proven in place settles it."""
+    _entry, wt, _path = orphan(runner, tmp_path)
+    doomed, _escaped = names(wt, tmp_path)
+    stop_part_way(runner, monkeypatch, wt)
+    mark(wt).touch()
+    assert doomed.is_dir()
+    assert remove(runner, wt) is True and not mark(wt).exists() and not doomed.exists()
+
+
+def test_a_mark_that_will_not_come_off_keeps_the_run_held(runner, monkeypatch, tmp_path, capsys):
+    """Also where a stop between the last removal and the mark leaves a run: with a person."""
+    _entry, wt, _path = orphan(runner, tmp_path)
+    doomed, _escaped = names(wt, tmp_path)
+    real = os.unlink
+
+    def keep_the_mark(path, *args, **kwargs):
+        if str(path) == str(mark(wt)):
+            raise OSError(errno.EPERM, "not permitted")
+        return real(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", keep_the_mark)
+        assert remove(runner, wt) is False
+    assert not doomed.exists() and mark(wt).exists()
+    assert "held until" in capsys.readouterr().err
+    assert remove(runner, wt) is False
+    mark(wt).unlink()
+    assert remove(runner, wt) is True
+
+
+@pytest.mark.parametrize("kind", ["link", "directory"])
+def test_only_a_plain_file_is_taken_for_the_mark(runner, monkeypatch, tmp_path, kind):
+    _entry, wt, _path = orphan(runner, tmp_path)
+    doomed, _escaped = names(wt, tmp_path)
+    stop_part_way(runner, monkeypatch, wt)
+    before = sorted(found.name for found in doomed.iterdir())
+    if kind == "link":
+        mark(wt).symlink_to(tmp_path / "somewhere-else")
+    else:
+        mark(wt).mkdir()
+    assert remove(runner, wt) is False
+    assert sorted(found.name for found in doomed.iterdir()) == before
+    assert os.path.lexists(mark(wt)) and not (tmp_path / "somewhere-else").exists()
 
 
 @pytest.mark.parametrize("suffix", ["", ".removing"])

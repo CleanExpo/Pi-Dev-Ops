@@ -10,14 +10,19 @@ looked at, so one swapped for a link while the tree is being emptied is never fo
 directory is removed only while its name still is the one that was emptied.
 
 The system removes by name only, so something swapped in between that last look and the
-removal itself (an empty directory, or a single file) goes in its place. For the run
-folder itself this is caught afterwards: its handle is held until the end, and if the
-directory it holds still exists somewhere else, a `<run folder>.lost` mark is left and
-the run is held until a person deletes the mark.
+removal itself (an empty directory, or a single file) goes in its place.
+
+A `<run folder>.lost` mark goes on disk BEFORE anything is emptied, and if it cannot be
+written nothing is. It comes off only when the walk can account for the folder: removed
+(its handle, held to the end, takes no new entry), or still in place for the next
+attempt. Otherwise it stays, and the run is held until a person deletes it: so after a
+folder that moved or was replaced, after a stop between the last removal and the mark,
+and whenever the mark will not come off. A mark beside the very folder the record names
+is a walk that was cut off, and is carried on.
 
 Windows offers no such handles: there the tree is walked by path, a junction or link is
 removed rather than entered, a swap made during the walk can be followed, and a folder
-that vanishes mid-walk is marked lost because nothing can show where it went.
+that vanishes mid-walk keeps its mark because nothing can show where it went.
 """
 from __future__ import annotations
 
@@ -70,13 +75,19 @@ def record(proof: Path, folder: Path) -> bool:
         return False
 
 
-def proven(proof: Path, folder: Path) -> bool:
-    """True when `folder` is the very folder the record was written for."""
+def _holds(folder: Path | str, identity: Optional[int]) -> bool:
+    """True when the entry at `folder` is itself, not through a link, the folder with that
+    identity."""
     try:
         info = os.lstat(folder)
     except OSError:
         return False
-    return not is_link(info) and recorded(proof) == info.st_ino
+    return not is_link(info) and info.st_ino == identity
+
+
+def proven(proof: Path, folder: Path) -> bool:
+    """True when `folder` is the very folder the record was written for."""
+    return _holds(folder, recorded(proof))
 
 
 def _same(found: os.stat_result, looked: os.stat_result) -> None:
@@ -84,17 +95,28 @@ def _same(found: os.stat_result, looked: os.stat_result) -> None:
         raise OSError("a directory changed while it was being removed")
 
 
-def _leave(mark: Path, folder: str) -> None:
-    """The folder being emptied is not where it was and may still exist: say so on disk."""
-    print(f"mesh: {folder} was moved while it was being removed; the run is held until "
-          f"someone has looked and deleted {mark}", file=sys.stderr)
-    try:  # O_EXCL: whatever is already at that name is never opened or written through
-        os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+def _arm(mark: Path) -> bool:
+    """Put the mark on disk before anything is emptied: holding the run must never depend on a
+    write made after something has already gone wrong. True once a plain file is there."""
+    try:
+        with contextlib.suppress(FileExistsError):  # O_EXCL: nothing already there is opened
+            os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        if not stat.S_ISREG(os.lstat(mark).st_mode):
+            return False
         run_settle._fsync_dir(mark.parent)
-    except FileExistsError:
-        pass  # something at that name already holds the run
+        return True
     except OSError:
-        print(f"mesh: could not write {mark}", file=sys.stderr)
+        print(f"mesh: could not write {mark}; nothing is emptied until it can be", file=sys.stderr)
+        return False
+
+
+def _disarm(mark: Path) -> None:
+    """The folder is accounted for. A mark that will not come off goes on holding the run."""
+    try:
+        os.unlink(mark)
+        run_settle._fsync_dir(mark.parent)
+    except OSError:
+        print(f"mesh: could not remove {mark}", file=sys.stderr)
 
 
 def _strayed(parent: int, name: str, held: int) -> bool:
@@ -150,7 +172,7 @@ def _empty_at(parent: int, name: str, deadline: float, expect: Optional[int] = N
             os.close(handle)
     else:
         os.unlink(name, dir_fd=parent)
-    if time.monotonic() >= deadline:
+    if expect is None and time.monotonic() >= deadline:  # after the folder itself nothing is left
         raise _OutOfTime
 
 
@@ -181,17 +203,18 @@ def _empty_path(path: str, deadline: float, expect: Optional[int] = None) -> Non
         os.rmdir(path)
     else:
         _unlink(path, info)
-    if time.monotonic() >= deadline:
+    if expect is None and time.monotonic() >= deadline:  # after the folder itself nothing is left
         raise _OutOfTime
 
 
 def _walk_by_path(folder: str, expect: int, deadline: float, mark: Path) -> None:
+    emptied = False
     try:
         _empty_path(folder, deadline, expect)
-    except OSError:
-        if not os.path.lexists(folder):
-            _leave(mark, folder)
-        raise
+        emptied = True
+    finally:
+        if emptied or _holds(folder, expect):
+            _disarm(mark)
 
 
 def _walk(folder: Path, expect: int, deadline: float, mark: Path) -> None:
@@ -207,8 +230,8 @@ def _walk(folder: Path, expect: int, deadline: float, mark: Path) -> None:
             try:
                 _empty_at(parent, folder.name, deadline, expect)
             finally:
-                if _strayed(parent, folder.name, held):
-                    _leave(mark, str(folder))
+                if not _strayed(parent, folder.name, held):
+                    _disarm(mark)
         finally:
             os.close(held)
     finally:
@@ -217,12 +240,17 @@ def _walk(folder: Path, expect: int, deadline: float, mark: Path) -> None:
 
 def delete(folder: Path, proof: Path, budget: float, mark: Path) -> bool:
     """Empty and remove `folder` if the record names it; True once nothing is left there and
-    nothing says it went somewhere else."""
+    the mark put on before the walk has come off."""
     expect = recorded(proof)
-    if expect is None:
+    if not (_holds(folder, expect) and _arm(mark)):
         return False
     try:
         _walk(folder, expect, time.monotonic() + budget, mark)
     except (_OutOfTime, OSError):
         pass
-    return not (os.path.lexists(folder) or os.path.lexists(mark))
+    if not os.path.lexists(mark):
+        return not os.path.lexists(folder)
+    if not _holds(folder, expect):  # no later attempt can settle this by itself
+        print(f"mesh: {folder} could not be accounted for; the run is held until someone has "
+              f"looked and deleted {mark}", file=sys.stderr)
+    return False

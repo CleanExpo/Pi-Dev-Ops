@@ -94,16 +94,40 @@ def test_a_folder_that_vanishes_during_the_walk_by_path_is_marked_lost(run_delet
         os.rename(tree, tmp_path / "away")
 
     monkeypatch.setattr(os, "unlink", unlink_then_move)
+    assert run_delete._arm(mark)
     with pytest.raises(OSError):
         run_delete._walk_by_path(str(tree), identity, time.monotonic() + 60, mark)
     assert mark.exists()
+
+
+@pytest.mark.parametrize("budget", [60.0, 0.0])
+def test_the_walk_by_path_takes_the_mark_off_a_folder_it_can_account_for(run_delete, tmp_path, budget):
+    """Emptied, or cut off by its time budget with the folder still in place."""
+    tree, mark = tmp_path / "tree.deleting", tmp_path / "tree.lost"
+    (tree / "inner").mkdir(parents=True)
+    (tree / "inner" / "one").write_text("x")
+    identity = os.lstat(tree).st_ino
+    assert run_delete._arm(mark)
+    try:
+        run_delete._walk_by_path(str(tree), identity, time.monotonic() + budget, mark)
+    except run_delete._OutOfTime:
+        assert budget == 0.0 and tree.is_dir()
+    assert not mark.exists()
+
+
+def test_the_walk_by_path_does_not_run_out_of_time_after_the_folder_itself_is_gone(run_delete, tmp_path):
+    tree, mark = tmp_path / "tree.deleting", tmp_path / "tree.lost"
+    tree.mkdir()
+    assert run_delete._arm(mark)
+    run_delete._walk_by_path(str(tree), os.lstat(tree).st_ino, time.monotonic() - 1, mark)
+    assert not tree.exists() and not mark.exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="a file symlink needs a privilege on Windows")
 def test_the_lost_mark_is_never_written_through_a_link(run_delete, tmp_path):
     mark = tmp_path / "tree.lost"
     mark.symlink_to(tmp_path / "somewhere-else")
-    run_delete._leave(mark, "tree")
+    assert run_delete._arm(mark) is False
     assert not (tmp_path / "somewhere-else").exists() and mark.is_symlink()
 
 
@@ -125,6 +149,7 @@ def test_a_recorded_folder_is_deleted_and_its_link_target_kept(run_delete, tmp_p
     assert run_delete.record(proof, tree)
     assert run_delete.delete(tree, proof, 60, tmp_path / "mark") is True
     assert not os.path.lexists(tree) and (outside / "keep").read_text() == "x"
+    assert not os.path.lexists(tmp_path / "mark")
 
 
 def git(where: Path, *args: str) -> str:
