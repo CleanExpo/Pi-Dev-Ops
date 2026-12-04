@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from app.server import (
-    autopr, burndown, config_loader, delivery_collect, git_auth, mesh_lanes, orchestration_run, session_phases,
+    autonomy, autopr, burndown, config_loader, delivery_collect, git_auth, mesh_lanes, orchestration_run, session_phases,
 )
 from app.server.autonomy_eligibility import (
     claim_refusal, issue_is_claimable, registry_repos,
@@ -31,6 +31,16 @@ DENIED_FORMS = [
     f"https://github.com/{CCW}/", "git@github.com:CleanExpo/ccw-crm.git", "someone-else/CCW-CRM",
 ]
 REFUSED = "hands-off-repo"
+# Other spellings a clone or an API call still resolves to the same repository.
+SPELLINGS = [
+    "https://github.com/CleanExpo/{encoded}.git", "https://github.com/CleanExpo/{twice}",
+    "https://github.com/CleanExpo%2F{plain}", "https://github.com/CleanExpo/{plain}/.git",
+    "https://github.com/CleanExpo/{plain}/tree/main", "https://github.com/CleanExpo/{plain}?tab=readme",
+    "https://github.com/CleanExpo/{plain}#readme", "https://api.github.com/repos/CleanExpo/{plain}/pulls",
+    "https://github.com/CleanExpo/{plain}.wiki.git",
+]
+DENIED_NAMES = {"plain": "CCW-CRM", "encoded": "CCW%2DCRM", "twice": "CCW%252DCRM"}
+CONTROL_NAMES = {"plain": "Pi-Dev-Ops", "encoded": "Pi%2DDev%2DOps", "twice": "Pi%252DDev%252DOps"}
 
 
 def _project_id(repo: str) -> str:
@@ -141,6 +151,32 @@ def test_git_auth_gives_no_credential_for_a_hands_off_repo(ref):
             call()
         assert caught.value.reason == "hands_off_repo"
     assert git_auth.git_auth_env(f"https://github.com/{CONTROL}", environ=env)
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_a_disguised_spelling_is_refused_at_claim_and_credential(spelling):
+    denied, control = spelling.format(**DENIED_NAMES), spelling.format(**CONTROL_NAMES)
+    env = {"GITHUB_TOKEN": "x"}
+    assert claim_refusal(_ticket(CONTROL, description=f"repo: {denied}")) == REFUSED
+    with pytest.raises(git_auth.GitAuthError):
+        git_auth.git_auth_env(denied, environ=env)
+    assert claim_refusal(_ticket(CONTROL, description=f"repo: {control}")) is None
+    assert git_auth.git_auth_env(control, environ=env)
+
+
+def test_a_reference_encoded_too_deeply_to_read_is_refused():
+    buried = "https://github.com/CleanExpo/CCW%" + "25" * 40 + "2DCRM"
+    assert claim_refusal(_ticket(CONTROL, description=f"repo: {buried}")) == REFUSED
+
+
+@pytest.mark.parametrize("labels,description", [
+    (("pi-dev:autonomous", "repo:CleanExpo/CCW-repo:CRM"), ""),
+    (("pi-dev:autonomous",), "repo:CleanExpo/CCW-repo:CRM"),
+])
+def test_the_rule_reads_an_override_exactly_as_the_poller_does(labels, description):
+    ticket = _ticket(CONTROL, labels=labels, description=description)
+    assert autonomy._extract_repo_url(ticket) == CCW
+    assert claim_refusal(ticket) == REFUSED
 
 
 @pytest.mark.asyncio

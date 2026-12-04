@@ -207,6 +207,23 @@ def _origin_refused(path: Path) -> bool:
         return True
 
 
+def clone_refused(path: Path) -> bool:
+    """True when nothing may be written in the clone at `path`: its folder or stored
+    origin is hands-off, or git cannot be run to read that origin."""
+    return hands_off.is_hands_off(path) or _origin_refused(path)
+
+
+def claim_names_hands_off(claim: dict) -> bool:
+    """True when anything the claim says leads to a hands-off repository: its `repo`,
+    its `repo_dir`, or a `repo:` override in its labels or description. Reads the claim
+    only, runs no git, and a claim that cannot be read is not cleared. Never raises."""
+    try:
+        return (hands_off.ticket_is_hands_off(claim, claim.get("repo"))
+                or hands_off.is_hands_off(claim.get("repo_dir")))
+    except Exception:  # noqa: BLE001 — unreadable is refused, and the claim still ends
+        return True
+
+
 def claim_repo_dir(claim: dict, default_repo_dir: Path, repos_root) -> Path:
     """Where to build a claim. A hands-off repository yields a path with no `.git`.
 
@@ -218,6 +235,6 @@ def claim_repo_dir(claim: dict, default_repo_dir: Path, repos_root) -> Path:
     if slug and not explicit:
         return repo_dir_for(slug, default_repo_dir, repos_root)
     path = Path(explicit or str(default_repo_dir)).expanduser().resolve()
-    if hands_off.is_hands_off(slug) or hands_off.is_hands_off(path) or _origin_refused(path):
+    if hands_off.is_hands_off(slug) or clone_refused(path):
         return path / _REFUSED_DIR
     return path

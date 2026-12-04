@@ -36,6 +36,7 @@ from typing import Any, Callable, Optional
 
 import claim_lifecycle
 import left_running
+import repo_guard
 import ship_run
 from run_settle import NEVER_LAUNCHED, PENDING, Outcome, clear, path, replay, settling, write  # noqa: F401
 
@@ -171,6 +172,8 @@ def blocker(entry: dict, host: str, own: bool = False) -> str:
         return "incomplete journal"
     if not entry["branch"].startswith("mesh/"):
         return "not a mesh branch"
+    if repo_guard.clone_refused(Path(entry["repo_dir"])):  # UNI-3772: keeping its work writes in that clone
+        return "hands-off repository, or its origin cannot be read: left untouched"
     owner = _pid(entry.get("owner_pid"))
     if owner == os.getpid() and not own:
         return "this runner's own run"

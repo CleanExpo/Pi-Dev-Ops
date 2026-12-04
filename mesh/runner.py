@@ -29,7 +29,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_sandbox  # noqa: E402
 import breadcrumb  # noqa: E402
-import plan_lane  # noqa: E402
+import claim_gate  # noqa: E402
+import plan_lane  # noqa: E402,F401 — claim_gate dispatches through the runner's globals
 import ship_run  # noqa: E402
 from fleet_state import active_agent_count, next_work  # noqa: E402
 from prompt import build_prompt  # noqa: E402
@@ -184,8 +185,8 @@ def _wait_for_agent(proc: subprocess.Popen, plan: dict) -> None:
 def run_claim(claim: dict, *, dry_run: bool) -> dict:
     """Execute one work claim and report its state. `lane: plan` reviews an idea in
     plan_lane.py; anything else builds in an isolated branch/worktree."""
-    if plan_lane.lane_of(claim) == "plan" and not dry_run:
-        return plan_lane.run_plan_claim(claim, types.SimpleNamespace(**globals()))
+    if (ended := claim_gate.before_build(claim, types.SimpleNamespace(**globals()), dry_run)) is not None:
+        return ended
     linear_id = claim["linear_id"]
     repo_dir = _repo_dir_for(claim)
     run_id = uuid.uuid4().hex[:8]
