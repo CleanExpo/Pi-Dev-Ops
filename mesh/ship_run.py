@@ -57,7 +57,7 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
 
 def commit_leftovers(worktree: Path, linear_id: str, host: str,
                      subject: str = "mesh run output") -> str | None:
-    """Commit uncommitted agent output; run_journal.keep_wip's WIP commit too (UNI-2963). The identity is set only for this commit,
+    """Commit uncommitted agent output; run_folder.keep_wip's WIP commit too (UNI-2963). The identity is set only for this commit,
     so a node with no git identity configured still ships. A failed status or stage
     is an error, never "nothing to commit": either one left work behind that the
     worktree removal would then destroy."""
@@ -73,6 +73,19 @@ def commit_leftovers(worktree: Path, linear_id: str, host: str,
                 "-c", "user.email=mesh@unite-group.invalid",
                 "commit", "-q", "-m", f"{linear_id}: {subject} from {host}")
     return None if done.returncode == 0 else f"commit failed: {done.stderr.strip()[:200]}"
+
+
+def missing_files(worktree: Path) -> str | None:
+    """Why this worktree must not be committed from when nothing says who removed its tracked
+    files (RA-8885), staged or not; None when none are gone. Reads only. A worktree with no
+    `.git` is left to `keep`, which holds it for its own reason."""
+    if not (worktree / ".git").exists():
+        return None
+    gone = _git(worktree, "diff", "--name-only", "--diff-filter=D", "HEAD")
+    if gone.returncode != 0:
+        return f"status failed: {gone.stderr.strip()[:200]}"
+    count = len(gone.stdout.splitlines())
+    return f"files missing: {count} tracked file(s) are gone from the worktree" if count else None
 
 
 def _real_work(worktree: Path, start_sha: str) -> str | None:

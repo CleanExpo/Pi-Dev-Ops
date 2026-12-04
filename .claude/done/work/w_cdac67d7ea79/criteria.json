@@ -1,0 +1,9 @@
+{
+  "criteria": [
+    {"id": "C1", "text": "The new run-folder tests pass: partial removal never committed, large removal can finish, one alert per unsettleable run, readers and writers covered", "recipe": "bash .claude/done/work/w_cdac67d7ea79/checks.sh new", "timeout": 600},
+    {"id": "C2", "text": "The same tests fail against the base mesh code", "recipe": "bash .claude/done/work/w_cdac67d7ea79/checks.sh red", "timeout": 600},
+    {"id": "C3", "text": "All mesh tests pass", "recipe": "bash .claude/done/work/w_cdac67d7ea79/checks.sh mesh", "timeout": 1200},
+    {"id": "C4", "text": "Repository gates pass: sizes, baseline ratchet, gate parity, frozen paths, secrets scan, ruff", "recipe": "bash .claude/done/work/w_cdac67d7ea79/checks.sh gates", "timeout": 600},
+    {"id": "C5", "text": "Only mesh/, tests/ and app/ files change, including a run-folder test file", "recipe": "bash .claude/done/work/w_cdac67d7ea79/checks.sh scope"}
+  ]
+}

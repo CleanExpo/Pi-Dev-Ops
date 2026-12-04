@@ -70,7 +70,9 @@ def _aspy(calls, ret):
 
 def _mesh(mp, tmp, calls):
     from app.server import mesh_dispatch_service, mesh_lanes, mesh_queue_cache
-    from app.server.routes import mesh, mesh_brief, mesh_lane_events, mesh_ship
+    from app.server.routes import mesh, mesh_brief, mesh_lane_events, mesh_run_alert, mesh_ship
+    mp.setattr(mesh_run_alert, "_mesh", mesh)
+    mp.setattr(mesh_run_alert.red_signals, "upsert_red_linear_ticket", _spy(calls, "RA-1"))
     sb = _spy(calls, (200, "[]"))
     for module in (mesh, mesh_ship.mesh_routes, mesh_lane_events._mesh, mesh_lane_events):
         mp.setattr(module, "_sb", sb)
@@ -79,7 +81,7 @@ def _mesh(mp, tmp, calls):
     mp.setattr(mesh_dispatch_service, "run_dispatch_tick", _spy(calls, {"dispatched": []}))
     mp.setattr(mesh_queue_cache, "candidates", _spy(calls, ([], {})))
     mp.setattr(mesh_lanes, "repeat_claimed", _spy(calls, None))
-    return [mesh.router, mesh_ship.router, mesh_lane_events.router, mesh_brief.router]
+    return [mesh.router, mesh_ship.router, mesh_lane_events.router, mesh_brief.router, mesh_run_alert.router]
 
 
 def _conversations(mp, tmp, calls):
@@ -182,6 +184,8 @@ ROUTES = [
     ("mesh-claim-self", "mesh", "POST", "/api/mesh/claim/self", {"json": {"host": "m1"}}, 200),
     ("mesh-lane-events-post", "mesh", "POST", "/api/mesh/lane-events", {"json": {"host": "m1", "events": [EVENT]}}, 200),
     ("mesh-ship", "mesh", "POST", "/api/mesh/ship", {"json": {"machine": "m1", "repo": "o/r"}}, 200),
+    ("mesh-run-held", "mesh", "POST", "/api/mesh/run/held",
+     {"json": {"host": "m1", "run_id": "abcd1234", "linear_id": "RA-1", "code": "work_not_kept", "held_s": 1}}, 200),
     ("mesh-claim-brief", "mesh", "GET", "/api/mesh/claim/brief", {"params": {"linear_id": "RA-1", "host": "m1", "claim_id": "c1"}}, 409),
     ("webhook-morning-intel", "webhooks", "POST", "/api/webhook/morning-intel", {"json": {"date": "2026-11-17"}}, 200),
     ("webhook-routine-complete", "webhooks", "POST", "/api/webhook/routine-complete",

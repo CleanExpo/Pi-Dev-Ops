@@ -823,6 +823,21 @@
       "_comment": "mc-lane mod writer (app/server/routes/mesh_lane_events.py, docs/specs/claude-mods-integration.md §3.1). Same X-Pi-CEO-Secret gate as /api/mesh/heartbeat. As with mesh-claim-self-nosig, /api/pi-ceo is in PROTECTED_API_PREFIXES, so this probe proves the dashboard session gate refuses anonymous access to the path; it does NOT prove the route's own secret check, which tests/test_mesh_lane_events.py covers offline (401 before any Supabase call). An authenticated probe is deliberately NOT declared: a valid secret would insert phantom lane rows (state mutation)."
     },
     {
+      "name": "mesh-run-held-post-nosig",
+      "path": "/api/pi-ceo/api/mesh/run/held",
+      "method": "POST",
+      "auth": false,
+      "expected_status": 401,
+      "body": {
+        "host": "smoke",
+        "run_id": "00000000",
+        "linear_id": "RA-0",
+        "code": "work_not_kept",
+        "held_s": 0
+      },
+      "_comment": "RA-8885: held mesh run alert (app/server/routes/mesh_run_alert.py). Same X-Pi-CEO-Secret gate as /api/mesh/heartbeat. /api/pi-ceo is in PROTECTED_API_PREFIXES, so this proves the dashboard session gate refuses anonymous access to the path; it does NOT prove the route's own secret check, which tests/test_internal_secret_routes.py covers offline. An authenticated probe is deliberately NOT declared: a valid secret would file a Linear ticket (state mutation)."
+    },
+    {
       "name": "mesh-lane-events-get-nosig",
       "path": "/api/pi-ceo/api/mesh/lane-events",
       "method": "GET",

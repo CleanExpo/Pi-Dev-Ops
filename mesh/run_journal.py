@@ -19,9 +19,10 @@ is PROVEN dead and its agent's process group is PROVEN empty. `ts` is never evid
 death (review r1: a live runner whose writes failed was released), and a run with no
 recorded process group is held, because a dead direct pid says nothing about what it
 started. Anything unknown counts as alive, as in left_running.py. An orphan's work is
-first kept on a ref named after the run's own branch (ship_run.keep); only once that is
-verified is the worktree removed and the claim reported `released` with its claim id
-and host. Work that could not be kept keeps its claim, worktree and journal.
+first kept on a ref named after the run's own branch (run_folder.preserve, at most once);
+only once that is verified is the worktree removed and the claim reported `released` with
+its claim id and host. Work that could not be kept keeps its claim, worktree and journal.
+A run held too long is raised once (run_alert).
 """
 from __future__ import annotations
 
@@ -37,6 +38,8 @@ from typing import Any, Callable, Optional
 import claim_lifecycle
 import left_running
 import repo_guard
+import run_alert
+import run_folder
 import ship_run
 from run_settle import NEVER_LAUNCHED, PENDING, Outcome, clear, path, replay, settling, write  # noqa: F401
 
@@ -135,7 +138,8 @@ def start(base_dir: Path, run_id: str, plan: dict, host: str, worktree: Path) ->
     """Write the journal (journal before act), then start its heartbeat. `ok` is False when the
     first write failed: the caller must not report `working` then. Never raises an Exception."""
     entry = {**{k: plan.get(k) for k in _FIELDS}, "host": host, "worktree": str(worktree),
-             "run_id": run_id, "owner_pid": os.getpid(), "phase": "preparing", "ts": time.time()}
+             "run_id": run_id, "owner_pid": os.getpid(), "phase": "preparing", "ts": time.time(),
+             "format": run_folder.FORMAT}
     beat = Beat(base_dir, run_id, entry)
     beat.ok = write(base_dir, run_id, entry)
     if beat.ok:
@@ -146,17 +150,9 @@ def start(base_dir: Path, run_id: str, plan: dict, host: str, worktree: Path) ->
     return beat
 
 
-def keep_wip(plan: dict, worktree: Path, host: str, shipper: Any = ship_run) -> Optional[str]:
-    """Keep what a run that did not end `done` left, on a ref named after its own branch,
-    before the worktree goes (ship_run.keep). `done` already shipped. None means kept or
-    nothing to keep; anything else means hold the claim. Never raises an Exception."""
-    if plan.get("state") == "done":
-        return None
-    try:
-        return shipper.keep(Path(worktree), plan.get("branch") or "", plan.get("linear_id") or "?",
-                             host, f"WIP, mesh run ended {plan.get('state') or 'unknown'}")
-    except Exception as exc:  # noqa: BLE001 — git missing, timed out, or a faked subprocess
-        return f"wip commit raised {type(exc).__name__}"
+def preserve(beat: Beat, plan: dict, worktree: Path, host: str, shipper: Any = ship_run) -> Optional[str]:
+    """The live ending's keep step: run_folder.preserve, journaled through the run's own beat."""
+    return run_folder.preserve(beat.entry, plan, worktree, host, lambda: beat.note(kept=True), shipper)
 
 
 def _pid(value: Any) -> Optional[int]:
@@ -202,8 +198,9 @@ def settle_orphan(base_dir: Path, entry: dict, api: Callable[..., Any], pause: f
     if known is None and entry.get("ending"):  # r5: an ending began; never guess its outcome
         result["held"] = "ending began but its outcome was never journaled"
         return result
-    result["wip_error"] = keep_wip({"state": "orphaned", "linear_id": entry["linear_id"],
-                                    "branch": entry["branch"]}, worktree, entry["host"])
+    result["wip_error"] = run_folder.preserve(  # RA-8885: at most once, journaled before removal
+        entry, {"state": "orphaned", "linear_id": entry["linear_id"], "branch": entry["branch"]},
+        worktree, entry["host"], lambda: write(base_dir, entry["run_id"], {**entry, "kept": True}))
     if result["wip_error"] is not None:
         return result  # review r1: never release a claim whose work was not kept
     if not claim_lifecycle.remove_worktree(Path(entry["repo_dir"]), worktree):
@@ -249,7 +246,7 @@ def reconcile(base_dir: Path, host: str, api: Callable[..., Any], pause: float =
         if not _RUN_ID.fullmatch(p.stem):
             continue
         try:
-            out.append(_one(base_dir, p, host, api, pause, own))
+            out.append({"journal": p.name, **_one(base_dir, p, host, api, pause, own)})  # RA-8885: named
         except Exception as exc:  # noqa: BLE001 — held, and the next journal still runs
             out.append({"journal": p.name, "held": f"reconcile raised {type(exc).__name__}"})
     return out
@@ -274,5 +271,6 @@ class Ticker:
             settled = reconcile(rt.STATE_FILE.parent, rt.HOST, rt._api, own=True)
         except Exception as exc:  # noqa: BLE001 — a broken journal dir must not keep the node down
             settled = [{"held": f"reconcile raised {type(exc).__name__}"}]
+        run_alert.watch(rt.STATE_FILE.parent, rt.HOST, rt._api, settled)  # RA-8885: tell someone
         if settled and (first or any("released" in r for r in settled)):
             print(rt.LOG.line(None, runner=rt.HOST, status="RECONCILED", runs=settled), flush=True)
