@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import autonomy, config, discovery_archive
+from .hands_off_repos import is_hands_off, ticket_is_hands_off
 
 log = logging.getLogger("pi-ceo.burndown")
 
@@ -100,7 +101,7 @@ def fetch_p3_candidates(api_key: str) -> list[dict]:
     seen: set[str] = set()
     merged: list[dict] = []
 
-    for p in projects:
+    for p in (row for row in projects if not is_hands_off(row["repo_url"])):
         try:
             data = autonomy._gql(api_key, _P3_CANDIDATES_QUERY, {"projectId": p["project_id"]})
         except Exception as exc:  # noqa: BLE001
@@ -115,7 +116,8 @@ def fetch_p3_candidates(api_key: str) -> list[dict]:
             issue["_repo_url"] = p["repo_url"]
             issue["_team_id"] = p["team_id"]
             issue["_project_name"] = p["name"]
-            merged.append(issue)
+            if not ticket_is_hands_off(issue):  # UNI-3772: neither worked nor closed
+                merged.append(issue)
 
     # Rank by recency (updatedAt desc). v1 keeps this simple — recency only, no
     # speculative "value" score (per the spec's devil's-advocate cut).

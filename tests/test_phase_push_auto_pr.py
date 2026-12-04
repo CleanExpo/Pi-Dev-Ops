@@ -174,6 +174,7 @@ async def test_attribution_keys_survive_a_failing_pr_url_assignment(tmp_path, mo
     ws = tmp_path / "ws"
     ws.mkdir()
     session = _HostileSession(id="23a6e82e840f0000", workspace=str(ws),
+                              repo_url="https://github.com/CleanExpo/Pi-Dev-Ops.git",
                               evaluator_score=9, evaluator_confidence=88)
     _install(monkeypatch, rec)
 

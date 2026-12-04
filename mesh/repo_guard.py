@@ -26,6 +26,7 @@ to extract rather than baseline a new offender.
 """
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import string
@@ -35,6 +36,19 @@ from urllib.parse import unquote, urlsplit
 
 _SCP_REMOTE = re.compile(r"(?:[^/@]+@)?([^:/\s]+):(.+)")
 _HOSTED_SCHEMES = {"http", "https", "ssh", "git"}
+_OWNER = Path(__file__).resolve().parents[1] / "app" / "server" / "hands_off_repos.py"
+_REFUSED_DIR = "hands-off-repo-refused"  # never created, so the runner reports "repo missing"
+
+
+def _load_owner():
+    """The server's hands-off rule, read from this checkout (UNI-3772). Unloadable raises."""
+    spec = importlib.util.spec_from_file_location("mesh_hands_off_repos", _OWNER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+hands_off = _load_owner()
 
 
 def git_origin(repo: Path) -> str:
@@ -164,6 +178,8 @@ def repo_dir_for(slug: str, default_repo_dir: Path, repos_root) -> Path:
     """
     want = f"github.com/{slug.strip().strip('/')}".lower()
     default = Path(default_repo_dir).expanduser().resolve()
+    if hands_off.is_hands_off(slug):  # before any checkout's origin is read
+        return default / _REFUSED_DIR
     if canonical_origin(git_origin(default)).lower() == want:
         return default
     roots = [repos_root] if isinstance(repos_root, (str, Path)) else list(repos_root)
@@ -173,3 +189,52 @@ def repo_dir_for(slug: str, default_repo_dir: Path, repos_root) -> Path:
         if (candidate / ".git").exists() and canonical_origin(git_origin(candidate)).lower() == want:
             return candidate
     return candidates[0] / f"not-a-checkout-of-{slug.replace('/', '-')}"
+
+
+def _origin_refused(path: Path) -> bool:
+    """True when `path`'s stored origin is hands-off, or git cannot be run to read it.
+
+    A config git itself rejects reads as no origin; `git worktree add` fails on
+    it too. Never raises on a failure: run_claim resolves the directory before
+    its try block, so an escaping error would leave the claim open.
+    """
+    try:
+        marker = path / ".git"
+        if not (marker.is_file() or (marker / "config").is_file()):
+            return False  # no stored config, so no origin to read
+        return hands_off.is_hands_off(git_origin(path))
+    except Exception:  # noqa: BLE001 — an origin that cannot be read is not cleared
+        return True
+
+
+def clone_refused(path: Path) -> bool:
+    """True when nothing may be written in the clone at `path`: its folder or stored
+    origin is hands-off, or git cannot be run to read that origin."""
+    return hands_off.is_hands_off(path) or _origin_refused(path)
+
+
+def claim_names_hands_off(claim: dict) -> bool:
+    """True when anything the claim says leads to a hands-off repository: its `repo`,
+    its `repo_dir`, or a `repo:` override in its labels or description. Reads the claim
+    only, runs no git, and a claim that cannot be read is not cleared. Never raises."""
+    try:
+        return (hands_off.ticket_is_hands_off(claim, claim.get("repo"))
+                or hands_off.is_hands_off(claim.get("repo_dir")))
+    except Exception:  # noqa: BLE001 — unreadable is refused, and the claim still ends
+        return True
+
+
+def claim_repo_dir(claim: dict, default_repo_dir: Path, repos_root) -> Path:
+    """Where to build a claim. A hands-off repository yields a path with no `.git`.
+
+    A claim naming `repo` and no `repo_dir` is resolved by slug. An explicit
+    `repo_dir` is trusted for location only: its claim, folder name and origin
+    must all be clear of the hands-off list.
+    """
+    slug, explicit = claim.get("repo"), claim.get("repo_dir")
+    if slug and not explicit:
+        return repo_dir_for(slug, default_repo_dir, repos_root)
+    path = Path(explicit or str(default_repo_dir)).expanduser().resolve()
+    if hands_off.is_hands_off(slug) or clone_refused(path):
+        return path / _REFUSED_DIR
+    return path

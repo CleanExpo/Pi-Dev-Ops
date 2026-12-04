@@ -17,7 +17,9 @@ and it also fails a stale branch that still carries the files.
 """
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -54,20 +56,58 @@ def test_no_done_runtime_state_is_tracked() -> None:
     )
 
 
-def test_gitignore_covers_runtime_state_but_not_evidence() -> None:
-    def ignored(path: str) -> bool:
-        return (
-            subprocess.run(
-                ["git", "check-ignore", "-q", "--no-index", path], cwd=REPO
-            ).returncode
-            == 0
-        )
+def copy_of_gitignores(repo: Path, into: Path) -> Path:
+    """A fresh repository holding only the .gitignore files `repo` tracks.
 
-    assert ignored(".claude/done/ACTIVE.json")
-    assert ignored(".claude/done/work/w_example/state.json")
-    assert ignored(".claude/done/work/w_example/notes.jsonl")
-    assert not ignored(".claude/done/work/w_example/contract.json")
-    assert not ignored(".claude/done/work/w_example/lock.json")
+    A clone's private exclude files (.git/info/exclude, core.excludesFile) also
+    answer `git check-ignore`. A `.claude/done/` line in one clone's
+    info/exclude failed this check while the committed rules were right
+    (UNI-3772), and could equally have stood in for a missing one.
+    """
+    into.mkdir(parents=True, exist_ok=True)
+    _git(into, "init", "-q", "--template=")  # no template: no info/exclude
+    for rel in _ls_files(repo):
+        if Path(rel).name == ".gitignore":
+            (into / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(repo / rel, into / rel)
+    return into
+
+
+def ignored(repo: Path, path: str) -> bool:
+    code = subprocess.run(
+        ["git", "-c", f"core.excludesFile={os.devnull}", "check-ignore", "-q",
+         "--no-index", path],
+        cwd=repo,
+    ).returncode
+    assert code in (0, 1), f"git check-ignore could not answer: exit {code}"
+    return code == 0
+
+
+def test_gitignore_covers_runtime_state_but_not_evidence(tmp_path: Path) -> None:
+    rules = copy_of_gitignores(REPO, tmp_path)
+    assert ignored(rules, ".claude/done/ACTIVE.json")
+    assert ignored(rules, ".claude/done/work/w_example/state.json")
+    assert ignored(rules, ".claude/done/work/w_example/notes.jsonl")
+    assert not ignored(rules, ".claude/done/work/w_example/contract.json")
+    assert not ignored(rules, ".claude/done/work/w_example/lock.json")
+
+
+def test_a_private_exclude_line_does_not_decide_the_gitignore_check(
+    tmp_path: Path,
+) -> None:
+    """Mutation control: a private line neither hides evidence nor supplies a rule."""
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    _git(clone, "init", "-q")
+    (clone / ".gitignore").write_text(".claude/done/ACTIVE.json\n")
+    (clone / ".git" / "info").mkdir(exist_ok=True)
+    (clone / ".git" / "info" / "exclude").write_text(".claude/done/\n")
+    _git(clone, "add", ".gitignore")
+    rules = copy_of_gitignores(clone, tmp_path / "rules")
+    assert ignored(clone, ".claude/done/work/w_1/state.json")  # the private line
+    assert not ignored(rules, ".claude/done/work/w_1/state.json")
+    assert not ignored(rules, ".claude/done/work/w_1/contract.json")
+    assert ignored(rules, ".claude/done/ACTIVE.json")  # the committed line
 
 
 def test_detector_fires_on_planted_runtime_file(tmp_path: Path) -> None:

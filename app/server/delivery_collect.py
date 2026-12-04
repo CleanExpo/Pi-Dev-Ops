@@ -3,7 +3,7 @@
 Read-only by construction. GitHub only through ``ticket_sweeper_io.github_get``, Vercel
 only through ``vercel_monitor._vercel_get``, Linear only through ``read_only_gql``, which
 refuses any document that is not exactly one ``query`` operation before any request.
-``CleanExpo/CCW-CRM`` is skipped on repo, any case, before any request (R2-9). Every
+A hands-off repository (``hands_off_repos.py``) is skipped before any request (R2-9). Every
 read is counted against the per-tick budgets (section 11). Failures raise ``Unknown``
 or ``MissingCommit`` carrying a reason code only, never upstream text or a token.
 """
@@ -18,14 +18,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import autonomy, autonomy_linear_rate, config_loader, vercel_monitor
+from . import autonomy, autonomy_linear_rate, config_loader, hands_off_repos, vercel_monitor
 from .delivery_collect_fields import (
     ISSUE_FIELDS, VERCEL_STATES, _issue_page, identity_mismatch, maybe, member, positive_int, sha, text,
 )
 
 log = logging.getLogger("pi-ceo.delivery_reconcile")
 
-SKIP_REPOS = frozenset({"cleanexpo/ccw-crm"})
 BUDGETS = {"github": 200, "linear": 80, "vercel": 4}
 READ_SECONDS = 90.0
 _MAX_PAGES = 20
@@ -99,7 +98,7 @@ class Registry:
 
 
 def _skipped(repo: object) -> bool:
-    return isinstance(repo, str) and repo.lower() in SKIP_REPOS
+    return isinstance(repo, str) and hands_off_repos.is_hands_off(repo)
 
 
 def _check_read_only(query: object) -> None:
@@ -242,7 +241,7 @@ def in_scope(refs: list[tuple[str, int]], allowed: frozenset[str] | set[str]) ->
             isinstance(r, tuple) and len(r) == 2 and isinstance(r[0], str) and _REPO.fullmatch(r[0])
             and positive_int(r[1]) for r in refs):
         raise Unknown("malformed_ref")
-    wanted = {a.lower() for a in allowed} - SKIP_REPOS
+    wanted = {a.lower() for a in allowed if not _skipped(a)}
     kept = [(repo, n) for repo, n in refs if repo.isascii() and repo.lower() in wanted]  # ASCII: no other letter folds in
     pulls: dict[tuple[str, int], tuple[str, int]] = {}
     for repo, n in kept:

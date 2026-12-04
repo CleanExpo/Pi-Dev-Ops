@@ -14,6 +14,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -254,11 +255,14 @@ def test_the_build_agent_gets_an_explicit_tool_allowlist(monkeypatch, tmp_path):
     monkeypatch.setattr(runner.run_record, "run_agent", fake_run_agent)
     monkeypatch.setattr(runner.claim_lifecycle, "add_worktree", lambda *a: True)
     monkeypatch.setattr(runner.claim_lifecycle, "deliver", lambda *a: None)
-    monkeypatch.setattr(runner.claim_lifecycle, "end", lambda *a, **k: None)
+    monkeypatch.setattr(runner.claim_lifecycle, "end", lambda *a, **k: k["first"]())  # stops the heartbeat
     monkeypatch.setattr(runner.ship_run, "start_point", lambda *a: None)
     monkeypatch.setattr(runner, "_api", lambda *a, **k: {})
     monkeypatch.setattr(runner, "STATE_FILE", tmp_path / "state.json")
+    before = set(threading.enumerate())
     runner.run_claim({"linear_id": "UNI-1", "id": "c1", "repo_dir": str(REPO_ROOT)}, dry_run=False)
+    left = [t.name for t in set(threading.enumerate()) - before if t.name.startswith("mesh-beat-")]
+    assert left == [], "a heartbeat left running writes journals during later tests"
     argv = captured[0]
     assert argv[:2] == [runner.AGENT_CMD, "-p"]
     flags = [a for a in argv if a.startswith("--allowedTools=")]

@@ -4,6 +4,9 @@ One helper. The credential is stripped (Railway/Vercel append a trailing newline
 Empty or whitespace-only values fail closed with reason `missing_credential`
 instead of letting git prompt for a username on a headless host.
 The credential never enters argv or the remote URL.
+
+No credential is handed out for a hands-off repository (UNI-3772), so a server
+clone or push that names one fails closed here, whoever asked for it.
 """
 from __future__ import annotations
 
@@ -12,11 +15,14 @@ import os
 from collections.abc import Mapping
 from enum import Enum
 
+from app.server.hands_off_repos import is_hands_off
+
 
 class GitAuthReason(str, Enum):
     """Stable machine ids. Values must not look like credential assignments."""
 
     MISSING = "missing_credential"
+    HANDS_OFF = "hands_off_repo"
 
 
 MISSING_CREDENTIAL = GitAuthReason.MISSING
@@ -63,7 +69,14 @@ class GitAuthError(RuntimeError):
         self.reason = code
 
 
-def resolved_github_token(environ: Mapping[str, str] | None = None) -> str:
+def _refuse_hands_off(repo: str) -> None:
+    if is_hands_off(repo):
+        raise GitAuthError(GitAuthReason.HANDS_OFF, "repository is on the hands-off list")
+
+
+def resolved_github_token(environ: Mapping[str, str] | None = None, *, repo: str = "") -> str:
+    """The GitHub token. Name ``repo`` when it is for one: a hands-off repository gets none."""
+    _refuse_hands_off(repo)
     env = os.environ if environ is None else environ
     token = (env.get("GITHUB_TOKEN") or "").strip()
     if not token:
@@ -83,6 +96,7 @@ def git_auth_env(
 
     Non-github remotes get a prompt-disabled env and do not require a token.
     """
+    _refuse_hands_off(repo_url)
     src = os.environ if environ is None else environ
     env = {**git_child_base_env(src), "GIT_TERMINAL_PROMPT": "0"}
     if repo_url and not repo_url.startswith("https://github.com/"):
@@ -97,6 +111,7 @@ def git_auth_env(
 
 def github_clone_env(repo_url: str) -> dict[str, str] | None:
     """Auth env for github remotes. None for others. Raises on an empty token."""
+    _refuse_hands_off(repo_url)
     if not repo_url.startswith("https://github.com/"):
         return None
     return git_auth_env(repo_url)

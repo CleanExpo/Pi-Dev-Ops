@@ -199,7 +199,7 @@ async def run_autopr(
         return _skip(pid)
 
     try:
-        token = resolved_github_token()
+        token = resolved_github_token(repo=repo)
     except GitAuthError as exc:
         log.warning("autopr blocked for %s: %s", pid, exc.reason)
         return _skip(pid, exc.reason)
