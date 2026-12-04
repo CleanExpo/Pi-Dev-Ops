@@ -1,0 +1,11 @@
+{
+  "criteria": [
+    {"id": "C1", "text": "The new run-folder tests pass: partial removal never committed, large removal can finish, one alert per unsettleable run, only a proven folder deleted", "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh new", "timeout": 600},
+    {"id": "C2", "text": "The same tests fail against the base mesh code", "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh red", "timeout": 600},
+    {"id": "C3", "text": "All mesh tests pass", "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh mesh", "timeout": 1200},
+    {"id": "C4", "text": "Repository gates pass: sizes, baseline ratchet, gate parity, frozen paths, secrets scan, ruff on app/ and on changed files", "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh gates", "timeout": 600},
+    {"id": "C5", "text": "Only the agreed files change: mesh, tests, the new alert route, its registration, its smoke surface, the Windows mesh job and these Done records", "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh scope"},
+    {"id": "C6", "text": "Secret-header route guards pass with the new alert route", "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh server", "timeout": 600},
+    {"id": "C7", "text": "The Windows mesh job imports the new modules and runs the deletion-walk tests, keeping every suite it ran before", "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh windows"}
+  ]
+}

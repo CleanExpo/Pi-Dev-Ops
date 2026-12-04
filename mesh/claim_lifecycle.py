@@ -22,7 +22,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # loaded by path in tests, as runner.py is
 
@@ -92,17 +92,23 @@ def remove_worktree(repo_dir: Path, worktree: Path) -> bool:
     GIT_TIMEOUT and emptying by run_folder's budget, because the poll loop's reconcile calls
     this; a folder not finished in one attempt is finished by a later one.
     """
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-C", str(repo_dir), *args],
+                              capture_output=True, check=False, timeout=GIT_TIMEOUT)
+
     def forget(path: Path) -> None:
         try:
-            subprocess.run(
-                ["git", "-C", str(repo_dir), "worktree", "remove", "--force", str(path)],
-                capture_output=True, check=False, timeout=GIT_TIMEOUT,
-            )
+            git("worktree", "remove", "--force", str(path))
         except Exception:  # noqa: BLE001 — cleanup is best-effort; the terminal update is not
             pass
 
+    def common() -> Optional[Path]:
+        asked = git("rev-parse", "--git-common-dir")
+        found = os.fsdecode(asked.stdout or b"").strip() if asked.returncode == 0 else ""
+        return Path(repo_dir) / found if found else None
+
     try:
-        return run_folder.remove(Path(worktree), forget)
+        return run_folder.remove(Path(worktree), forget, common)
     except Exception:  # noqa: BLE001 — not proven gone
         return False
 

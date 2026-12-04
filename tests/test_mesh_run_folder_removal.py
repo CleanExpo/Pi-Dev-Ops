@@ -54,6 +54,14 @@ def test_a_read_only_directory_inside_the_folder_still_goes(runner, tmp_path):
     assert remove(runner, wt) is True and list((tmp_path / "wts").iterdir()) == []
 
 
+def test_an_unreadable_directory_inside_the_folder_still_goes(runner, tmp_path):
+    _entry, wt, _path = orphan(runner, tmp_path)
+    (wt / "sealed").mkdir()
+    (wt / "sealed" / "x").write_text("x")
+    (wt / "sealed").chmod(0o000)
+    assert remove(runner, wt) is True and list((tmp_path / "wts").iterdir()) == []
+
+
 def test_a_git_that_will_not_forget_the_worktree_deletes_nothing(runner, monkeypatch, tmp_path):
     _entry, wt, _path = orphan(runner, tmp_path)
     real = subprocess.run

@@ -9,8 +9,11 @@ that, whatever cut the removal off (a time bound, Ctrl-C, SIGKILL, power):
     a journal that says `kept` is never committed from again.
   * NOTHING IS DELETED AT THE RUN'S OWN PATH. `remove` renames the folder aside
     (`<name>.removing`), has git forget that one worktree, renames it again
-    (`<name>.deleting`) and only then empties it, against a time budget. The three names
-    are the whole state, so the next attempt resumes where the last one stopped.
+    (`<name>.deleting`) and only then empties it, against a time budget. The names and
+    one record are the whole state, so the next attempt resumes where the last one stopped.
+  * ONLY A PROVEN FOLDER IS MOVED. The repository itself must list it as an unlocked
+    linked worktree at that path, and its identity is recorded in the repository's git
+    folder before the first rename (run_delete). Anything else is left where it is.
 
 A folder left by a runner older than this has no such proof. Its journal carries no
 `format`, so tracked files missing from it are never committed: the run is held and
@@ -21,21 +24,17 @@ from __future__ import annotations
 
 import os
 import re
-import stat
-import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+import run_delete
 import run_settle
 import ship_run
 
 REMOVE_BUDGET_S = float(os.environ.get("MESH_REMOVE_BUDGET_S", "120"))  # emptying, per attempt
 FORMAT = 2  # journals written since `kept` exists
 _RUN_FOLDER = re.compile(r"mesh-.+-[0-9a-f]{8}")
-
-
-class _OutOfTime(Exception):
-    """The budget ran out; what is left goes on the next attempt."""
+_PROOFS = "mesh-removals"  # in the repository's common git folder
 
 
 def keep_wip(plan: dict, worktree: Path, host: str, shipper: Any = ship_run) -> Optional[str]:
@@ -91,10 +90,21 @@ def _gitdir(folder: Path) -> Optional[Path]:
     return named if named.parent.name == "worktrees" else None
 
 
-def _movable(folder: Path) -> bool:
-    """Only an unlocked linked worktree with a mesh run's name is ever renamed and emptied."""
-    admin = _gitdir(folder)
-    return bool(admin and _RUN_FOLDER.fullmatch(folder.name) and not (admin / "locked").exists())
+def _owned(folder: Path, common: Path) -> bool:
+    """True only for a mesh run's folder that this repository lists as its own unlocked linked
+    worktree AT THIS PATH: the `.git` file names an entry under the repository's `worktrees`,
+    and that entry names this `.git` file back."""
+    try:
+        if not _RUN_FOLDER.fullmatch(folder.name):
+            return False
+        admin = _gitdir(folder)
+        if admin is None or (admin / "locked").exists():
+            return False
+        back = Path((admin / "gitdir").read_text(encoding="utf-8").strip())
+        back = back if back.is_absolute() else admin / back
+        return os.path.samefile(admin.parent, common / "worktrees") and os.path.samefile(back, folder / ".git")
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def _move(source: Path, target: Path) -> bool:
@@ -106,76 +116,52 @@ def _move(source: Path, target: Path) -> bool:
         return False
 
 
-def _is_link(info: os.stat_result) -> bool:
-    """A symlink, or a Windows junction: removed itself, never entered."""
-    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & reparse)
-
-
-def _unlink(path: str, info: os.stat_result) -> None:
+def _retire(worktree: Path, common: Callable[[], Optional[Path]]) -> None:
+    """Nothing is left of a run: drop the record, if the repository can still be asked."""
     try:
-        os.unlink(path)
-    except OSError:
-        if stat.S_ISDIR(info.st_mode):  # a junction goes with rmdir, which leaves its target
-            os.rmdir(path)
-        elif _is_link(info):
-            raise
-        else:  # Windows refuses to delete a read-only file
-            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
-            os.unlink(path)
-
-
-def _empty(path: str, deadline: float) -> None:
-    """Delete `path` bottom up, never through a link. Each attempt deletes at least one
-    entry, then stops once past `deadline`."""
-    info = os.lstat(path)
-    if stat.S_ISDIR(info.st_mode) and not _is_link(info):
-        if info.st_mode & stat.S_IRWXU != stat.S_IRWXU:
-            os.chmod(path, stat.S_IMODE(info.st_mode) | stat.S_IRWXU)
-        with os.scandir(path) as found:
-            children = [child.path for child in found]
-        for child in children:
-            _empty(child, deadline)
-        os.rmdir(path)
-    else:
-        _unlink(path, info)
-    if time.monotonic() >= deadline:
-        raise _OutOfTime
-
-
-def _delete(folder: Path) -> bool:
-    root = os.path.abspath(folder)
-    if os.name == "nt":  # `node_modules` runs past the 260 character limit
-        root = "\\\\?\\" + root
-    try:
-        _empty(root, time.monotonic() + REMOVE_BUDGET_S)
-    except (_OutOfTime, OSError):
+        if store := common():
+            (store / _PROOFS / worktree.name).unlink(missing_ok=True)
+    except Exception:  # noqa: BLE001 — a record left behind names a folder that no longer exists
         pass
-    return not os.path.lexists(folder)
 
 
-def remove(worktree: Path, forget: Callable[[Path], None]) -> bool:
+def remove(worktree: Path, forget: Callable[[Path], None],
+           common: Callable[[], Optional[Path]]) -> bool:
     """Take a run's folder away; True only once nothing is left of it under any of its names.
-    `forget` asks git to remove the worktree at a path. It is only ever pointed at the run's
-    own path once the folder has moved, or at a folder this will not move itself (git then
-    deletes nothing it cannot validate). A link at the run's path is never touched."""
+    `common` is the repository's common git folder. `forget` asks git to remove the worktree at
+    a path. It is pointed at a path that holds nothing, or at a folder with no `.git` entry of
+    any kind, which git refuses to delete. A link at the run's path is never touched."""
     aside = worktree.with_name(f"{worktree.name}.removing")
     doomed = worktree.with_name(f"{worktree.name}.deleting")
     moved = os.path.lexists(aside) or os.path.lexists(doomed)
-    if os.path.lexists(worktree):
-        if moved or os.path.islink(worktree):
+    present = os.path.lexists(worktree)
+    if present:
+        if moved or run_delete.is_link(os.lstat(worktree)):
             return False
-        if not _movable(worktree):
+        if not os.path.lexists(worktree / ".git"):  # nothing claims to be a worktree: git decides
             forget(worktree)
             return not os.path.lexists(worktree)
-        if not _move(worktree, aside):
-            return False
     elif not moved:
         forget(worktree)
+        _retire(worktree, common)
         return True
+    store = common()
+    if store is None:
+        return False
+    proof = store / _PROOFS / worktree.name
+    if present:
+        if not _owned(worktree, store):
+            return False
+        if not (run_delete.record(proof, worktree) and _move(worktree, aside)):
+            return False
     if os.path.lexists(aside):
+        if not run_delete.proven(proof, aside):
+            return False
         forget(worktree)
         admin = _gitdir(aside)
         if admin is None or admin.exists() or not _move(aside, doomed):
             return False
-    return not os.path.lexists(doomed) or _delete(doomed)
+    if os.path.lexists(doomed) and not run_delete.delete(doomed, proof, REMOVE_BUDGET_S):
+        return False
+    _retire(worktree, common)
+    return True

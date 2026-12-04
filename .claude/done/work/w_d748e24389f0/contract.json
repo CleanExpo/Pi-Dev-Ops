@@ -1,0 +1,56 @@
+{
+  "schema": "done/1",
+  "work_id": "w_d748e24389f0",
+  "version": 3,
+  "supersedes": "w_526f112c874f",
+  "goal": "RA-8885: a partly removed mesh run folder is never committed or deleted unproven, can finish, and an unsettleable run alerts once; the deletion walk also runs on Windows CI",
+  "created_at_utc": "2026-12-04T05:10:24Z",
+  "identity_key": "claude/ra-8885-run-folder-settle@/Users/phill-mac/Pi-Dev-Ops/.git/worktrees/ra-8885-run-folder-settle",
+  "baseline_observed": {
+    "head": "e016f850152a85d9fcbf31f538b149d4c67b27d9",
+    "branch": "claude/ra-8885-run-folder-settle",
+    "dirty_count": 6
+  },
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "The new run-folder tests pass: partial removal never committed, large removal can finish, one alert per unsettleable run, only a proven folder deleted",
+      "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh new",
+      "timeout": 600
+    },
+    {
+      "id": "C2",
+      "text": "The same tests fail against the base mesh code",
+      "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh red",
+      "timeout": 600
+    },
+    {
+      "id": "C3",
+      "text": "All mesh tests pass",
+      "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh mesh",
+      "timeout": 1200
+    },
+    {
+      "id": "C4",
+      "text": "Repository gates pass: sizes, baseline ratchet, gate parity, frozen paths, secrets scan, ruff on app/ and on changed files",
+      "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh gates",
+      "timeout": 600
+    },
+    {
+      "id": "C5",
+      "text": "Only the agreed files change: mesh, tests, the new alert route, its registration, its smoke surface, the Windows mesh job and these Done records",
+      "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh scope"
+    },
+    {
+      "id": "C6",
+      "text": "Secret-header route guards pass with the new alert route",
+      "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh server",
+      "timeout": 600
+    },
+    {
+      "id": "C7",
+      "text": "The Windows mesh job imports the new modules and runs the deletion-walk tests, keeping every suite it ran before",
+      "recipe": "bash .claude/done/work/w_d748e24389f0/checks.sh windows"
+    }
+  ]
+}
