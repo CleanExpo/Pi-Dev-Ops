@@ -69,6 +69,13 @@ def test_another_repositorys_worktree_is_left_where_it_is(runner, tmp_path):
     assert remove(runner, run) is False and kept(run)
 
 
+def test_this_repositorys_own_worktree_without_a_mesh_run_name_is_left(runner, tmp_path):
+    other = run_path(tmp_path).with_name("keep-me")
+    git(runner.repo, "worktree", "add", "-q", "-b", "keep-me", str(other))
+    (other / "mine.txt").write_text("mine")
+    assert remove(runner, other) is False and kept(other)
+
+
 def test_a_worktree_whose_git_file_became_a_link_is_never_deleted_in_place(runner, tmp_path):
     _entry, wt, _path = orphan(runner, tmp_path)
     (wt / ".git").rename(tmp_path / "gitfile")

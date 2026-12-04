@@ -67,17 +67,10 @@ def proven(proof: Path, folder: Path) -> bool:
     return not is_link(info) and recorded(proof) == info.st_ino
 
 
-def _grant(parent: int, name: str, info: os.stat_result) -> None:
-    """Let the owner read a directory that refuses it, without following a link where the
-    platform can say so."""
-    keep = {"follow_symlinks": False} if os.chmod in os.supports_follow_symlinks else {}
-    os.chmod(name, stat.S_IMODE(info.st_mode) | stat.S_IRWXU, dir_fd=parent, **keep)
-
-
 def _open_dir(parent: int, name: str, info: os.stat_result) -> int:
-    """Open the directory `info` described, or raise: whatever took its place is not entered."""
-    if not info.st_mode & stat.S_IRUSR:
-        _grant(parent, name, info)
+    """Open the directory `info` described, or raise: whatever took its place is not entered.
+    A mode is only ever changed through that checked handle, never by name, so a directory
+    its owner cannot open stops the removal."""
     handle = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
     try:
         if not os.path.samestat(info, os.fstat(handle)):

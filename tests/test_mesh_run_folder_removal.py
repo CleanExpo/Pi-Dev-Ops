@@ -8,6 +8,7 @@ anything that is not plainly a mesh run's linked worktree is left where it is.
 from __future__ import annotations
 
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -54,16 +55,21 @@ def test_a_read_only_directory_inside_the_folder_still_goes(runner, tmp_path):
     assert remove(runner, wt) is True and list((tmp_path / "wts").iterdir()) == []
 
 
-def test_an_unreadable_directory_inside_the_folder_still_goes(runner, tmp_path):
+def test_a_directory_its_owner_cannot_open_is_left_and_its_mode_untouched(runner, tmp_path):
+    """Opening it would need a mode change by name, which follows a swapped-in link on Linux.
+    The removal stops instead, and the held run is raised for a person."""
     _entry, wt, _path = orphan(runner, tmp_path)
     (wt / "sealed").mkdir()
     (wt / "sealed" / "x").write_text("x")
     (wt / "sealed").chmod(0o000)
     try:
-        assert remove(runner, wt) is True and list((tmp_path / "wts").iterdir()) == []
+        assert remove(runner, wt) is False
+        [sealed] = (tmp_path / "wts").glob("*/sealed")
+        assert stat.S_IMODE(sealed.lstat().st_mode) == 0
     finally:
         for left in (tmp_path / "wts").glob("*/sealed"):  # a failed run must stay deletable
             left.chmod(0o700)
+    assert remove(runner, wt) is True and list((tmp_path / "wts").iterdir()) == []
 
 
 def test_a_git_that_will_not_forget_the_worktree_deletes_nothing(runner, monkeypatch, tmp_path):
