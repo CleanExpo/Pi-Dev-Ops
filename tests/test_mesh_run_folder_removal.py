@@ -59,7 +59,11 @@ def test_an_unreadable_directory_inside_the_folder_still_goes(runner, tmp_path):
     (wt / "sealed").mkdir()
     (wt / "sealed" / "x").write_text("x")
     (wt / "sealed").chmod(0o000)
-    assert remove(runner, wt) is True and list((tmp_path / "wts").iterdir()) == []
+    try:
+        assert remove(runner, wt) is True and list((tmp_path / "wts").iterdir()) == []
+    finally:
+        for left in (tmp_path / "wts").glob("*/sealed"):  # a failed run must stay deletable
+            left.chmod(0o700)
 
 
 def test_a_git_that_will_not_forget_the_worktree_deletes_nothing(runner, monkeypatch, tmp_path):
