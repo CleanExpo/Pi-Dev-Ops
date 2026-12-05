@@ -1,0 +1,13 @@
+{
+  "schema": "done/1",
+  "work_id": "w_d748e24389f0",
+  "contract_digest": "379345a001f5c2cc7518b2c8b31cfc959c7eb9566c6e2ae8cbcf0fc933fb6807",
+  "baseline_head": "e016f850152a85d9fcbf31f538b149d4c67b27d9",
+  "identity_key": "claude/ra-8885-run-folder-settle@/Users/phill-mac/Pi-Dev-Ops/.git/worktrees/ra-8885-run-folder-settle",
+  "locked_at_utc": "2026-12-04T05:10:56Z",
+  "criteria_count": 7,
+  "recipe_pins": {
+    "work/w_d748e24389f0/checks.sh": "4c9499c263137b6a9f28fba1454eea5d355df0b2e17324781b2bcf3a41c143f7",
+    "work/w_d748e24389f0/criteria.json": "24655bad4dc7b6fa3588814ce378c0bb241ee40b5b49d237db792feeb3bbc7a4"
+  }
+}

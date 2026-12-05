@@ -1,0 +1,45 @@
+{
+  "schema": "done/1",
+  "work_id": "w_cdac67d7ea79",
+  "version": 1,
+  "supersedes": null,
+  "goal": "RA-8885 permanent fix (Pi-Dev-Ops mesh runner): a partly removed run folder is never committed as real change whichever caller or exit path cut it off; a large run folder can finish being removed; a run that cannot settle raises exactly one alert; every reader and writer of the run folder and journal has a named test",
+  "created_at_utc": "2026-12-04T03:26:46Z",
+  "identity_key": "claude/ra-8885-run-folder-settle@/Users/phill-mac/Pi-Dev-Ops/.git/worktrees/ra-8885-run-folder-settle",
+  "baseline_observed": {
+    "head": "4114f37b2ec27c59f68403dd7f0719395c21ef05",
+    "branch": "claude/ra-8885-run-folder-settle",
+    "dirty_count": 0
+  },
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "The new run-folder tests pass: partial removal never committed, large removal can finish, one alert per unsettleable run, readers and writers covered",
+      "recipe": "bash .claude/done/work/w_cdac67d7ea79/checks.sh new",
+      "timeout": 600
+    },
+    {
+      "id": "C2",
+      "text": "The same tests fail against the base mesh code",
+      "recipe": "bash .claude/done/work/w_cdac67d7ea79/checks.sh red",
+      "timeout": 600
+    },
+    {
+      "id": "C3",
+      "text": "All mesh tests pass",
+      "recipe": "bash .claude/done/work/w_cdac67d7ea79/checks.sh mesh",
+      "timeout": 1200
+    },
+    {
+      "id": "C4",
+      "text": "Repository gates pass: sizes, baseline ratchet, gate parity, frozen paths, secrets scan, ruff",
+      "recipe": "bash .claude/done/work/w_cdac67d7ea79/checks.sh gates",
+      "timeout": 600
+    },
+    {
+      "id": "C5",
+      "text": "Only mesh/, tests/ and app/ files change, including a run-folder test file",
+      "recipe": "bash .claude/done/work/w_cdac67d7ea79/checks.sh scope"
+    }
+  ]
+}

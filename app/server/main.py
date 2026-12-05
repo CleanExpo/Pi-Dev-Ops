@@ -15,6 +15,7 @@ from .routes import mesh  # Nexus Mesh — fleet heartbeat + Mission Control
 from .routes import mesh_ship  # RA-7377 — POST /api/mesh/ship
 from .routes import mesh_brief  # GET /api/mesh/claim/brief — brief for a dispatcher-assigned claim
 from .routes import mesh_lane_events  # mc-lane mod — POST/GET /api/mesh/lane-events
+from .routes import mesh_run_alert  # RA-8885 — POST /api/mesh/run/held
 from .routes import terminal  # Terminal Orchestrator read API — pane-UI backend (RA-7012)
 from .routes import conversations  # Shared conversation brain — cross-machine digests
 from .routes import wiki_sources  # Knowledge front door — cloud-reachable Sources/ intake
@@ -70,6 +71,7 @@ app.include_router(mesh_ship.router)  # RA-7377 — POST /api/mesh/ship
 app.include_router(mesh_brief.router)  # GET /api/mesh/claim/brief
 app.include_router(mesh_lane_events.router)  # mc-lane mod — /api/mesh/lane-events
 app.include_router(mesh_lane_events.mc_router)  # Claude lanes board — /api/mission-control/lane-events (session)
+app.include_router(mesh_run_alert.router)  # RA-8885 — /api/mesh/run/held
 app.include_router(terminal.router)  # Terminal Orchestrator read API — /api/terminal/* (RA-7012)
 app.include_router(model_fabric.router)  # Mission Control Model Fabric telemetry
 app.include_router(slack_bridge.router)  # Signed Slack <-> Telegram Margot bridge

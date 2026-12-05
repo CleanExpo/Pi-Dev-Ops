@@ -19,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "mesh"))
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
+import claim_lifecycle  # noqa: E402
 import repo_guard  # noqa: E402
 import run_journal  # noqa: E402
 from test_mesh_kill9_recovery import HOST, dead_pid, git, make_repo  # noqa: E402
@@ -158,7 +159,9 @@ def test_runner_refuses_a_disguised_claim_slug_or_stored_origin(monkeypatch, tmp
 @pytest.mark.parametrize("slug,settled", [(CONTROL, True), (CCW, False)])
 def test_recovery_leaves_a_dead_run_on_a_hands_off_clone_untouched(tmp_path, slug, settled):
     """A run started before this rule left a journal. Recovery would commit in that clone."""
-    repo, worktree, run_id = make_repo(tmp_path), tmp_path / "wt", "0a1b2c3d"
+    repo, run_id = make_repo(tmp_path), "0a1b2c3d"
+    # RA-8885: only a folder named as the runner names a run folder is ever removed.
+    worktree = tmp_path / claim_lifecycle.worktree_path("UNI-J", run_id).name
     git(repo, "worktree", "add", "-q", "-b", "mesh/testnode/uni-j", str(worktree))
     git(repo, "remote", "set-url", "origin", f"https://github.com/{slug}.git")
     (worktree / "wip.txt").write_text("half\n")

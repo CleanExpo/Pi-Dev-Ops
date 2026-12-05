@@ -22,7 +22,11 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # loaded by path in tests, as runner.py is
+
+import run_folder  # noqa: E402
 
 REPORT_ATTEMPTS = 3
 GIT_TIMEOUT = 120  # seconds; the same bound ship_run puts on every git call
@@ -80,21 +84,33 @@ def deliver(settle: Callable[[], None], plan: dict) -> None:
 
 
 def remove_worktree(repo_dir: Path, worktree: Path) -> bool:
-    """`git worktree remove --force`, never raising: cleanup failing must not strand the claim.
+    """Take a run's folder away (run_folder.remove, RA-8885), never raising an Exception:
+    cleanup failing must not strand the claim. True only once nothing is left (UNI-2963 r2).
 
     Any exception, not only OSError: a claim id with a NUL byte makes subprocess
-    raise ValueError before git ever starts. Bounded by GIT_TIMEOUT (UNI-2963 r3): the poll
-    loop's reconcile calls this, and a hung git must not stall the runner; a timed-out remove
-    leaves the path, so it reads as not removed.
+    raise ValueError before git ever starts. Both halves are bounded (UNI-2963 r3), git by
+    GIT_TIMEOUT and emptying by run_folder's budget, because the poll loop's reconcile calls
+    this; a folder not finished in one attempt is finished by a later one.
     """
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-C", str(repo_dir), *args],
+                              capture_output=True, check=False, timeout=GIT_TIMEOUT)
+
+    def forget(path: Path) -> None:
+        try:
+            git("worktree", "remove", "--force", str(path))
+        except Exception:  # noqa: BLE001 — cleanup is best-effort; the terminal update is not
+            pass
+
+    def common() -> Optional[Path]:
+        asked = git("rev-parse", "--git-common-dir")
+        found = os.fsdecode(asked.stdout or b"").strip() if asked.returncode == 0 else ""
+        return Path(repo_dir) / found if found else None
+
     try:
-        subprocess.run(
-            ["git", "-C", str(repo_dir), "worktree", "remove", "--force", str(worktree)],
-            capture_output=True, check=False, timeout=GIT_TIMEOUT,
-        )
-    except Exception:  # noqa: BLE001 — cleanup is best-effort; the terminal update is not
-        pass
-    return not os.path.lexists(worktree)  # UNI-2963 r2: True only once nothing is left there
+        return run_folder.remove(Path(worktree), forget, common)
+    except Exception:  # noqa: BLE001 — not proven gone
+        return False
 
 
 def finish(*steps: Callable[[], Any]) -> None:
