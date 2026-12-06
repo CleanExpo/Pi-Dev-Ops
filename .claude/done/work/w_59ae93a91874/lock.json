@@ -1,0 +1,12 @@
+{
+  "schema": "done/1",
+  "work_id": "w_59ae93a91874",
+  "contract_digest": "d2b7c5f1b40d1d162349556d9279d9bf0466cd9f5c8ffdf05e5db8bfb2cb4f6d",
+  "baseline_head": "4ef30efafabc3bba96c8dfbe4474479017a34049",
+  "identity_key": "phillmcgurk/ra-8937-unfreeze-watchdog@/Volumes/Mini Mini 2T Storage/code/Pi-Dev-Ops/.git/worktrees/ra-8937-unfreeze-watchdog",
+  "locked_at_utc": "2026-12-06T00:43:08Z",
+  "criteria_count": 4,
+  "recipe_pins": {
+    "work/w_59ae93a91874/checks.py": "6c45d28647bce88719e6746e4e29c2375bbe6b4ca9a714e74f73988b1c711d74"
+  }
+}
