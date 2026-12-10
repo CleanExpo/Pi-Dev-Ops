@@ -5,9 +5,6 @@ import subprocess
 from pathlib import Path
 
 from _harness_entry_support import git_repo
-import pytest
-
-pytestmark = pytest.mark.library_scan
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

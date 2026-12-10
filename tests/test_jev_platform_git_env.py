@@ -19,9 +19,6 @@ from test_jev_platform_committed_inputs import MARKER, budget, recording, run_re
 from test_jev_platform_git_integrity import REL_QUESTIONS, marker_registry
 
 from jev_platform import committed, engine
-import pytest
-
-pytestmark = pytest.mark.library_scan
 
 repo, eval_repo = ci.repo, ci.eval_repo  # temp repos standing in for engine.ROOT and the eval harness
 
