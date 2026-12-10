@@ -71,3 +71,9 @@ Inherits the `artlist-mcp` / `self-improvement-charter` spend gate for any gener
 
 ## References
 - `references/open-source-catalog.md` — where every open capability comes from (repos, licenses, install commands), verified 2026-07-10. Read when installing the stack on a new node or hunting a specialist this file doesn't route.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- Before any creative or media job, list the tools on the exact surface that will run it (`claude mcp list` on that machine, with a positive control). A missing tool is one line to the founder before starting, never a fall-back to drawings, and never state a tool is absent without the check. Run card and creative jobs in Claude Code on the Mini, not the desktop app (founder, 23/10/2026).
+- Build the story first (founder, 23/10/2026, repeated many times): understand the buyer and the one idea, write three story concepts with a blind pick, art-direct the world, then design every image around its beat; website and logo material are inserts at designed moments only. Fixed templates fix the process, never the story. If the founder repeats a complaint, fix the skill or brief itself, not only that output.
+- Memory-only creative work is banned as the default (founder, 23/10/2026). Pull live references with real tools (browser, search, the business's wiki page), render the output and look at it, and put it beside a named reference judged blind; below the bar is a preview, never done. End with "References followed: creator, URL, date"; an empty list is a FAIL.

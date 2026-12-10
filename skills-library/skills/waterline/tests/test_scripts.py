@@ -35,6 +35,10 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 CHALLENGE, GROUND = SCRIPTS / "challenge.sh", SCRIPTS / "ground.sh"
 
+# The only wall-clock limit in this file is a harness limit: only a stuck process reaches it, and
+# no verdict is a statement about how fast this machine is (UNI-3686).
+HANG = 120  # seconds
+
 VALID_REPORT = json.dumps({
     "schema": 1, "verdict": "PASS", "blocking_findings": [], "advisory_findings": [],
     "independent_research": [], "unchallenged": ["the parts I did not read"],
@@ -47,15 +51,18 @@ while [ $# -gt 0 ]; do
 done
 cat > /dev/null
 [ -n "${MOCK_SLEEP:-}" ] && sleep "$MOCK_SLEEP"
+[ -n "${MOCK_WAIT_FOR:-}" ] && until [ -s "$MOCK_WAIT_FOR" ]; do /bin/sleep 0.01; done
 [ -n "${MOCK_BODY:-}" ] && printf '%s' "$MOCK_BODY" > "$out"
 [ -n "${MOCK_LOG:-}" ] && printf '%s\\n' "$MOCK_LOG"
+[ -n "${MOCK_DONE:-}" ] && : > "$MOCK_DONE"
 exit "${MOCK_RC:-0}"
 """
 
 
 def challenge(tmp: Path, body: str | None, rc: int, log: str = "", brief: bool = True,
               timeout: str = "30", hang: str = "", poll: str = "0.05",
-              proc_timeout: int = 120, want_stderr: bool = False) -> str:
+              proc_timeout: int = HANG, want_stderr: bool = False,
+              extra_env: dict | None = None) -> str:
     """Run challenge.sh against a mock challenger. Returns its CLASS= line."""
     d = tmp / "round"
     d.mkdir(parents=True, exist_ok=True)
@@ -66,6 +73,7 @@ def challenge(tmp: Path, body: str | None, rc: int, log: str = "", brief: bool =
     mock.chmod(0o755)
     env = dict(os.environ, CODEX_BIN=str(mock), MOCK_RC=str(rc), MOCK_LOG=log,
                WATERLINE_TIMEOUT=timeout, WATERLINE_POLL=poll, MOCK_SLEEP=hang)
+    env.update(extra_env or {})
     if body is not None:
         env["MOCK_BODY"] = body
     else:
@@ -395,16 +403,30 @@ def t9_a_hung_challenger_times_out() -> None:
 def t9b_the_poll_interval_is_actually_fractional() -> None:
     """t9 alone survives a POLL=5 mutant — a one-second budget times out either way, so
     it proves the kill path and nothing about the interval. This binds to the interval
-    itself: a challenger that answers in 100ms must be reaped in well under one 5s tick.
+    itself: the wait loop must sleep the configured fractional POLL, not a 5s tick.
+
+    No clock is read (UNI-3686). `sleep` is a stub on PATH that writes down what it was
+    asked for and returns once the challenger has finished, so the interval is read off the
+    request, not off how long this machine took. The challenger waits until the loop has
+    asked for its first sleep, so the loop is certain to have asked at least once.
     """
     with tempfile.TemporaryDirectory() as tmp:
-        start = time.monotonic()
-        out = challenge(Path(tmp), VALID_REPORT, rc=0, hang="0.1")
-        elapsed = time.monotonic() - start
+        t = Path(tmp)
+        stubs = t / "stubs"
+        stubs.mkdir()
+        (stubs / "sleep").write_text(
+            '#!/bin/sh\necho "$1" >> "$SLEEP_LOG"\n'
+            'while [ ! -e "$MOCK_DONE" ]; do /bin/sleep 0.01; done\n')
+        (stubs / "sleep").chmod(0o755)
+        sleeps = t / "sleeps.log"
+        out = challenge(t, VALID_REPORT, rc=0, poll="0.05", extra_env={
+            "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}", "SLEEP_LOG": str(sleeps),
+            "MOCK_WAIT_FOR": str(sleeps), "MOCK_DONE": str(t / "challenger.done")})
+        asked = sleeps.read_text().split()
         assert "CLASS=VERDICT" in out, out
-        assert elapsed < 2.5, (
-            f"a 100ms challenger took {elapsed:.1f}s — the poll interval is not being "
-            "honoured, so the suite is back to one 5s tick per invocation")
+        assert asked and set(asked) == {"0.05"}, (
+            f"the wait loop asked to sleep {asked!r}, not the configured 0.05s — the poll "
+            "interval is not being honoured, so the suite is back to one 5s tick per invocation")
 
 
 def t9c_a_junk_poll_interval_cannot_disable_the_timeout() -> None:
@@ -428,7 +450,7 @@ def t9c_a_junk_poll_interval_cannot_disable_the_timeout() -> None:
             d.mkdir()
             try:
                 out = challenge(d, VALID_REPORT, rc=0, poll=poll, timeout="1",
-                                hang="60", proc_timeout=45)
+                                hang="60", proc_timeout=HANG)
             except subprocess.TimeoutExpired:
                 raise AssertionError(
                     f"POLL={poll!r} disabled the timeout — the loop never reaped a hung "
@@ -458,7 +480,7 @@ def t9d_a_one_tick_budget_still_permits_its_interval() -> None:
         with tempfile.TemporaryDirectory() as tmp:
             start = time.monotonic()
             out = challenge(Path(tmp), VALID_REPORT, rc=0, timeout=timeout, poll=poll,
-                            hang="30", proc_timeout=45)
+                            hang="30", proc_timeout=HANG)
             elapsed = time.monotonic() - start
             assert "CLASS=TIMEOUT" in out, f"{label}: a hung challenger must time out: {out!r}"
             assert elapsed >= 0.9, (
@@ -555,7 +577,7 @@ def t9e_the_budget_is_never_shorter_than_the_configured_timeout() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         start = time.monotonic()
         out = challenge(Path(tmp), VALID_REPORT, rc=0, timeout="2.9", poll="1",
-                        hang="30", proc_timeout=45)
+                        hang="30", proc_timeout=HANG)
         elapsed = time.monotonic() - start
         assert "CLASS=TIMEOUT" in out, out
         assert elapsed >= 2.8, (

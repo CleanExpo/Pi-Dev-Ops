@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.unite.mc-ops-tick</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>__REPO__/skills/gatehouse/ops/tick.py</string>
+    <string>--dir</string>
+    <string>__OPS_DIR__</string>
+    <string>--once</string>
+    <string>--baton</string>
+    <string>__BUILD_BATON_PATH__</string>
+    <string>--heartbeat</string>
+    <string>__HEARTBEAT_PATH__</string>
+    <string>--ledger</string>
+    <string>__LEDGER_PATH__</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>900</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>__OPS_DIR__/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__OPS_DIR__/launchd.err.log</string>
+</dict>
+</plist>

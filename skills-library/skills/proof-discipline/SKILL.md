@@ -81,3 +81,5 @@ Before marking ANYTHING passing/GREEN/complete, answer every item **with pasted 
 ## The Bottom Line
 
 Run it live. Diff the deployed object. Sweep every cap. Make the planner choose the path itself. Then — and only then — classify each claim as **proven**, and write the word "GREEN".
+
+Field lessons: [references/field-lessons.md](references/field-lessons.md)

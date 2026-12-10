@@ -38,6 +38,8 @@ Never put node_modules, pnpm stores, TMP or builds on Storage Unit; that is what
 
 Source `~/.config/ccw-external-storage.env` before creating files; it resolves hot paths to the SSD and falls back to Storage Unit if the SSD is unplugged. GUI apps get the same values from `com.unite.storage-env`.
 
+Moving an existing worktree to external storage: run `skills/estate-tidy/move_worktrees.py` (skips dirty, recently touched or Done-active worktrees, locks, leaves a symlink and keeps the original aside; it never deletes). Do not hand-roll an `mv` loop.
+
 Default paths (`~/.npm`, `~/.cache/*`, `~/.docker/models`, `~/.codex/worktrees`, …) must remain **symlinks** onto external storage. If you find a real directory there, copy-verify-swap; never `rm` the only copy. Guard: `com.unite.storage-guard` (`~/.local/bin/unite-storage-guard.sh`). Migration records and done contract: `/Volumes/Mini Mini 2T Storage/.migration` (git repo).
 
 The SSD has ownership ignored (every file appears owned by the logged-in user). If ownership is ever enabled, run `sudo chown -R` over it afterwards.

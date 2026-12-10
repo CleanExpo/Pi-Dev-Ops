@@ -160,3 +160,9 @@ an asset path.
 
 **Ask of any path-prefix rule: what else did that prefix just capture?** Probe one of those, and
 probe a near-miss — `/_nextdoor`, or `?ref=/_next/x` — so the boundary is asserted, not assumed.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- `Path.is_file()` raises PermissionError on EACCES under Python 3.11 but answers False under 3.14, so a guard written as `try: p.is_file() except PermissionError` is dead code there and reads "closed to me" as "absent". Use `os.stat(p)` to tell EACCES from ENOENT, and test estate guards under both the Mini's 3.14 and the 3.11 venv, because a receipt's `issue` and `verify` can run different interpreters.
+- When a finding is "checked X, then acted on Y", list every act of that family before fixing and make the rule's owner perform the act (open, create, delete) so callers cannot ask about the wrong object; add a test that no other module performs it.
+- When a mutant of a guard survives, find the input that distinguishes the two versions and add it as a test; delete the guard only if no such input exists. When edge cases keep hitting one shape heuristic, replace the heuristic with an invariant.

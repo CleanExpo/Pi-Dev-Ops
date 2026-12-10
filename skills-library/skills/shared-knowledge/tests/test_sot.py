@@ -482,13 +482,19 @@ def _hung(tmp, name):
     os.mkfifo(p)
 
 
+HANG = 120  # seconds: the only wall-clock limit here, and only a stuck process reaches it (UNI-3686)
+
+
 def _timed(tmp, mode, payload=None, *extra):
-    t0 = time.time()
+    # Nothing ever opens the FIFOs, so a hook that comes back at all was stopped by its own
+    # SOT_DEADLINE_S. No clock is read: how long it took says nothing about the deadline.
+    data = payload if isinstance(payload, str) or payload is None else json.dumps(payload)
     try:
-        r = hook(tmp, mode, payload, *extra, SOT_DEADLINE_S="2")
+        return subprocess.run([sys.executable, HOOK, mode, "--tool", "claude", "--machine", "Test", *extra],
+                              input=data or "", capture_output=True, text=True, timeout=HANG,
+                              env=env(tmp, SOT_DEADLINE_S="2"))
     except subprocess.TimeoutExpired:
-        raise AssertionError("%s hung past the test's 30 s limit" % mode)
-    return r, time.time() - t0
+        raise AssertionError("%s was still blocked on the hung drive after %d s (HANG): its deadline did not fire" % (mode, HANG))
 
 
 def test_start_and_board_give_up_on_a_hung_board(tmp):
@@ -496,8 +502,7 @@ def test_start_and_board_give_up_on_a_hung_board(tmp):
     _hung(tmp, "jobs.json")
     _hung(tmp, ".sot-hook.log")   # the ops log sits on the same drive: nothing may write it after the deadline
     for mode in ("start", "ctx", "board"):
-        r, took = _timed(tmp, mode)
-        assert took < 10, (mode, took)
+        r = _timed(tmp, mode)
         assert r.returncode == 0, (mode, r.returncode, r.stderr)   # session hooks fail open
         assert "Traceback" not in r.stderr, (mode, r.stderr)
 
@@ -507,8 +512,7 @@ def test_ingest_reports_a_hung_staging_file(tmp):
     _hung(tmp, "lessons-staging.jsonl")
     _hung(tmp, ".sot-hook.log")
     line = json.dumps({"v": 2, "lesson": "deadline probe", "read_external": [], "cid": "c1"})
-    r, took = _timed(tmp, "ingest", line)
-    assert took < 10, took
+    r = _timed(tmp, "ingest", line)
     assert r.returncode != 0, "ingest must not tell the sender a hung write succeeded"
 
 

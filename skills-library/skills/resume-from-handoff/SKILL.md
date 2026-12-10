@@ -177,3 +177,8 @@ End with a short status:
 - Next checkpoint
 
 `Resume complete (or paused). Next safe action: <one sentence>.`
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- Before relaying a linked session's note, call `get_session` and compare `lastActivityAt` with the clock; an archived session never picks up finished background runs. If `isArchived` is true, check its worktree for unpublished work with read-only git and tell the founder.
+- MacBook: sessions started from one parent session in the Claude desktop app share a notes folder at `~/Library/Application Support/Claude/side-session-notes/<parent session id>/`. When a side session's note says "the notes folder", list it before relaying anything; `find` with a small depth under the home folder does not reach it, `mdfind -name <file>` does. It exists on the MacBook only, so a board card that points there must carry the full path and say so, or hold the findings itself.

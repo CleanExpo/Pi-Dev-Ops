@@ -38,7 +38,7 @@ PROBES = (
     ("codex", ("codex", "login", "status")),
     ("cursor", ("agent", "status")),
     ("pc", ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5",
-            "-o", "ServerAliveCountMax=1", "pc", "true")),
+            "-o", "ServerAliveCountMax=1", "pc", "exit 0")),  # the PC shell is cmd.exe: no `true` there
 )
 TMUX = ("tmux", "list-sessions", "-F", "#{session_name} #{session_activity}")
 ALLOWED_ARGV = {argv for _, argv in PROBES} | {TMUX}
@@ -278,12 +278,24 @@ def unsafe_paths(cfg):
     return [o for o in outs for i in (cfg["board"], cfg["needs_phill"]) if _same(o, i)]
 
 
+def write_mirror(cfg, text):
+    """The volume copy is a convenience: a refused write is reported, never allowed to fail the run.
+
+    Returns "ok", "skipped" (volume or dir absent) or "failed: <error>". The one place that writes the mirror.
+    """
+    if not (cfg["is_mounted"](cfg["volume"]) and os.path.isdir(os.path.dirname(cfg["mirror"]))):
+        return "skipped"
+    try:
+        atomic_write(cfg["mirror"], text)
+    except OSError as e:
+        return "failed: %s" % type(e).__name__
+    return "ok"
+
+
 def write_page(cfg, text):
     os.makedirs(cfg["state"], exist_ok=True)
     atomic_write(os.path.join(cfg["state"], "MORNING.md"), text)
-    mirror_dir = os.path.dirname(cfg["mirror"])
-    if cfg["is_mounted"](cfg["volume"]) and os.path.isdir(mirror_dir):
-        atomic_write(cfg["mirror"], text)
+    return write_mirror(cfg, text)
 
 
 def render(row, banner, sugg, stl, idle, needs):
@@ -371,7 +383,7 @@ def _run(cfg, row):
         stl = stalls(d, now) if d else []
         idle = idle_sessions(now)
         row.update(suggestions=len(sugg), stalls=len(stl), idle=len(idle))
-        write_page(cfg, render(row, banner, sugg, stl, idle, needs_phill(cfg, d)))
+        row["mirror"] = write_page(cfg, render(row, banner, sugg, stl, idle, needs_phill(cfg, d)))
         row["ok"] = d is not None
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)
@@ -418,7 +430,8 @@ def deadman(cfg, now=None):
     if age is not None and age <= STALE_AFTER_S:
         return "OK"
     banner = "ORCHESTRATOR STALE: last good run %s" % (good[-1]["ts"] if good else "never")
-    targets = [os.path.join(cfg["state"], "MORNING.md")]
+    local = os.path.join(cfg["state"], "MORNING.md")
+    targets = [local]
     if cfg["is_mounted"](cfg["volume"]) and os.path.isdir(os.path.dirname(cfg["mirror"])):
         targets.append(cfg["mirror"])
     os.makedirs(cfg["state"], exist_ok=True)
@@ -430,7 +443,10 @@ def deadman(cfg, now=None):
             body = ""
         if body.startswith("ORCHESTRATOR STALE"):
             body = body.split("\n", 1)[1] if "\n" in body else ""
-        atomic_write(t, banner + "\n" + body)
+        if t == local:
+            atomic_write(t, banner + "\n" + body)
+        else:
+            write_mirror(cfg, banner + "\n" + body)
     return "STALE"
 
 

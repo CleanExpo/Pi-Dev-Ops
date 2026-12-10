@@ -498,3 +498,7 @@ See [references/pr-attachments.md](references/pr-attachments.md) for alt text, i
 * **Video recording** [references/video-recording.md](references/video-recording.md)
 * **Attaching screenshots and videos to pull requests** [references/pr-attachments.md](references/pr-attachments.md)
 * **Inspecting element attributes** [references/element-attributes.md](references/element-attributes.md)
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- When cropping a tall full-page capture for review, use `ffmpeg -vf crop=W:H:X:Y` (900 px pieces on desktop, 1688 px pieces on a 2x phone capture) rather than `sips --cropOffset`, which can return a centre crop or the whole image; confirm the size and that the first piece shows the top of the page.

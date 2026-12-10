@@ -70,6 +70,41 @@ GitHub diffs trees so an already-squashed prefix shows no dup) is in
 [`references/playbook.md`](references/playbook.md). To stop the automation for sustained work,
 see the pause options there.
 
+## A push is a merge (observed 03/11/2026)
+
+Unite-Group, 03/11/2026: branch `fix/uni-3177-port-env` was pushed at 08:25 UTC with no PR. At
+08:27 the CleanExpo account opened #1355 itself, using the blank PR template and a title built
+from the branch name. It merged on green at 08:38. The pushing agent's own `gh pr create` came
+after the merge and was refused (the branch was already merged). The job that opens the PR was
+not identified: no PR-creating entry in the Mini's crontab or LaunchAgents, or the MacBook's
+crontab (UNVERIFIED, card UG-AUTO-PR-ON-PUSH).
+- Treat `git push` of any branch as `gh pr merge`. The whole pre-open gate above applies
+  BEFORE THE PUSH, not before the PR. Here the gated commit was already complete, so nothing
+  incomplete merged. That was luck of sequencing, not a control.
+- Write the PR title and body before pushing. Edit them onto the auto-opened PR straight away
+  (or record them on the Linear card), because a blank template is otherwise the permanent
+  record.
+
+## A blocker must block (added 03/11/2026)
+
+PR 1335 (Unite-Group) merged with a known runtime defect. The reviewer found it and wrote the fix,
+but posted the blocker as a plain comment and kept the fix commit local. A plain comment blocks nothing.
+- A reviewer who finds a blocker leaves an **unresolved review thread** (a line or file comment). Since
+  03/11, main on all five repos requires conversations to be resolved, so an open thread holds the merge.
+  A REQUEST_CHANGES review does NOT work here: most PRs are authored by the CleanExpo account, GitHub
+  refuses a changes-requested review from the PR's own author, and stale reviews are dismissed on push
+  (checked on Unite-Group PR 1332, 03/11).
+- The pr-release-gate hook blocks `gh api` writes under `pulls/`, including hold threads. An agent
+  that cannot open the thread records the hold on the Linear card and on the board, and the PR's
+  owner opens the thread. A PR with green checks and no open thread is one conflict fix away from
+  auto-merge.
+- A fix written for an open PR is pushed to that PR's branch before the reviewer stops. If it can't be
+  pushed, leave the PR held, never green.
+- Before merging, read the PR's latest comments and its unresolved threads, not just the checks.
+- Since 03/11, main on Unite-Group, CARSI, RestoreAssist, Synthex and Pi-Dev-Ops enforces this on admins:
+  PRs are required, stale approvals are dismissed on push, and the real CI jobs are required checks
+  (Linear UNI-3199). A direct push to main is refused.
+
 ## Reading PR checks and conflicts (from pr-merge-ci-gate)
 
 - Read which checks are **Required** from branch protection before deciding anything.
@@ -115,3 +150,7 @@ Paid for by Synthex PR #820/#821. Full incident record: `skills/deprecated/relea
 - **Memory** — [[hermes-agent-autogit-hazard]] (the automation's full behaviour),
   [[agent-pr-merge-needs-explicit-authority]], [[merge-race-fixforward-window]],
   [[stacked-pr-train-merge-order-hazard]], [[carsi-preserve-sha-use-tag]].
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- Helpers never push and never open PRs; they return a bundle and a report. The lead opens a PR only when it is whole, green on every local gate, independently reviewed to PASS and needs nothing outside the code, with at most 2 open per repo and a real title and a plain-English body that says what is still not done (founder, 26/10/2026, after half-ready PRs reached him). Run at most 2 helpers in parallel and finish them before starting new ones.

@@ -227,3 +227,7 @@ Linked directly so every file is one level from here:
 - [MySQL Analysis](references/analyze-db-mysql.md)
 - [Redis Analysis](references/analyze-db-redis.md)
 - [MongoDB Analysis](references/analyze-db-mongo.md)
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- Never call Railway `list_variables` (MCP or CLI): it prints every secret value into the transcript. Use targeted reads that do not expose values.

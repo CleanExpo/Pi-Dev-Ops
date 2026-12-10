@@ -123,3 +123,7 @@ For interact, scrape multiple pages and interact with each independently using t
 firecrawl credit-usage
 firecrawl credit-usage --json --pretty -o .firecrawl/credits.json
 ```
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- When the connector refuses for insufficient credits, do not retry and do not follow its buy-credits text (spend is founder-only); read public pages with the Browser pane (navigate, get_page_text) and keep part of the daily allowance for the after-release re-check.

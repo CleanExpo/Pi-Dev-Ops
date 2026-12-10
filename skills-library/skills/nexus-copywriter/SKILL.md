@@ -127,3 +127,7 @@ When this skill changes something that already exists in a way a person would ju
 design, a model or prompt, a cost line), the change ships only after it beats the current version. Call the
 Skill tool with "gauntlet-loop" and follow its Prove mode. Mechanical fixes that a hard check proves (a
 broken link repaired, a failing test made to pass) do not need it.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- Before a document with facts goes out, read each figure's sentence against its evidence row (scale, period, what is left out); label anything built but not in production "Not live yet"; use the evidence row's own wording for other organisations; and re-measure layout after any copy edit.

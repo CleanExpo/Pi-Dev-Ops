@@ -8,7 +8,7 @@ Adding a node is one entry in NODES. Nothing else changes.
 
     fleet.py probe                      # capacity + runtime matrix for every node
     fleet.py probe --json               # machine-readable
-    fleet.py health                     # drift per node: autogit, ~/.claude off main, untrusted runtime
+    fleet.py health                     # drift per node: autogit, ~/.claude off main, hooks behind GitHub's main
     fleet.py dispatch --node mini --prompt-file /tmp/job.md [--timeout 1800]
     fleet.py dispatch --all-remote --prompt-file /tmp/job.md
     fleet.py collect                    # gather finished job outputs
@@ -49,7 +49,7 @@ NODES = {
     "macbook": {
         "host": "macbook-ts",
         "shell": "zsh -lc",
-        "home": "/Users/phill-mac",
+        "home": "/Users/phillmcgurk",
         "runtimes": ["claude-local", "codex-local"],
         "notes": "primary dev node",
     },

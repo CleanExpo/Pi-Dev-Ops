@@ -12,25 +12,26 @@ You have paid-tier access to:
 - **3 × Claude Code (Max Plan)** — unlimited usage via OAuth
 - **1 × OpenAI Codex CLI (ChatGPT/Plus/Max)** — flat-rate access
 
-This skill turns those into a managed worker pool alongside Hermes' native OpenRouter models.
+This skill turns those into a managed worker pool for Hermes, which itself runs on the Claude Max
+subscription. No worker and no fallback uses an API key.
 
 ## Architecture
 
 ```
-                Hermes Session (OpenRouter)
+                Hermes Session (Claude Max)
                          |
                          v
                     Pi-Dev-Ops /nexus
                          |
-        +----------------+----------------+
-        |                |                |
-        v                v                v
-   [Flagship]    [Claude Farm]   [OpenAI Farm]
-   Free models   (3 workers)     (1 worker)
-   Kimi, Nemo    Claude OAuth    Codex CLI
-   DeepSeek      via tmux        via tmux
-        |                |                |
-        +----------------+----------------+
+                +--------+--------+
+                |                 |
+                v                 v
+          [Claude Farm]     [OpenAI Farm]
+          (3 workers)       (1 worker)
+          Claude OAuth      Codex CLI
+          via tmux          via tmux
+                |                 |
+                +--------+--------+
                          |
                      Results IPC
                   (JSON-over-file)
@@ -58,16 +59,18 @@ The `/nexus` skill dispatches to the farm via this decision table:
 
 | Skill | Gate Stakes | Default Worker | Fallback |
 |-------|-------------|----------------|----------|
-| `/judge` | Final approval | `claude-1` (Opus) | `claude-2` → OpenRouter |
-| `/boardroom` | Multi-model consensus | `claude-1`, `claude-2`, `codex-1` | Parallel OpenRouter |
+| `/judge` | Final approval | `claude-1` (Opus) | `claude-2` |
+| `/boardroom` | Multi-model consensus | `claude-1`, `claude-2`, `codex-1` | — |
 | `/tao-judge` | Loop termination | `claude-1` (Opus) | `claude-2` |
-| `/storm` | Deep multi-facet audit | `claude-2` (Sonnet) | OpenRouter |
-| `/spm` | Spec generation | `claude-3` | OpenRouter |
-| `/ceo-mode` | Board/strategic | `claude-3` (Sonnet) | OpenRouter |
-| `/cto` | Architecture decisions | `claude-2` | OpenRouter |
-| `/security-audit` | Security review | `claude-2` | OpenRouter |
+| `/storm` | Deep multi-facet audit | `claude-2` (Sonnet) | `claude-3` |
+| `/spm` | Spec generation | `claude-3` | `claude-2` |
+| `/ceo-mode` | Board/strategic | `claude-3` (Sonnet) | `claude-2` |
+| `/cto` | Architecture decisions | `claude-2` | `claude-3` |
+| `/security-audit` | Security review | `claude-2` | `claude-3` |
 | `/tao-loop` coding | Code generation | `codex-1` (o3) | `claude-2` |
 | Root `/tao` | Full autonomous mission | Farm round-robin | — |
+
+Every fallback is a subscription worker. When no worker in the row is available, stop and report; do not fall back to an API-key lane (CLAUDE.md, "Subscription accounts only").
 
 ## Operational Commands
 
@@ -122,7 +125,7 @@ pi-dev-ops-farm gc
 1. Never run destructive CLI commands (rm, git reset --hard, rm -rf) through claude/codex farm workers without Hermes-level approval.
 2. Farm workers are READ-ONLY by default. Edit mode requires explicit `--yolo` or `--dangerously-auto-approve` flag set by Pi-Dev-Ops gate.
 3. External-facing outputs from farm workers still get CEO/Board gate before delivery.
-4. Credential isolation: farm workers have their own auth (OAuth); they never share API keys with Hermes/OpenRouter.
+4. Credential isolation: farm workers have their own auth (OAuth); no worker reads or is given an API key.
 
 ## References
 - Hermes `terminal-orchestrator` skill — tmux session management

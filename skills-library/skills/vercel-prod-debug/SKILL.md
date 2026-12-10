@@ -87,3 +87,8 @@ A `Deploy Production` workflow whose deploy *job* uses `vercel deploy` (success)
 ## One-glance triage
 
 401 → Deployment Protection (bypass header). API-only 500 + `x-matched-path:/500` → cold-start crash, look for a missing Production env var read at import. Stale apex despite "success" → `vercel promote <url>`. Plain 404 on custom-domain API → domain points at the wrong host.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- A Vercel env change reaches only deployments built after it, and an Ignored Build Step script that skips builds with no changed files cancels a forced redeploy of the same SHA (Unite-Group, 25/10/2026). Ship an env-only change with the next real app merge and then promote that build once; the permanent fix is for the ignore script to build on a redeploy or a FORCE_BUILD setting, through a reviewed PR.
+- A merge to main builds a production deployment but the domain alias can stay on an older one, so a READY deployment is not proof it is live (25/10/2026: the alias stayed put through ten merges). After a batch of green merges, wait for main CI on the head, promote that commit's READY deployment once (not per merge; founder: "deploy once after merged from green"), read the alias and curl the changed route before claiming live, then walk it at 390 and 1440 px.

@@ -2,7 +2,7 @@
 name: plan
 description: Architecture planning with deep reasoning. Use for "plan", "design", "architect", "how should we build". Read-only, structured plan output. Runs in a forked context with Opus.
 context: fork
-agent: Explore
+agent: planner
 model: opus
 ---
 

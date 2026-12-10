@@ -243,13 +243,21 @@ def test_refresh_waits_for_a_running_verify(repo):
 
 
 def test_status_has_no_default_fallback(repo):
+    # UNI-3416: status resolves from the contracts, so emptying by_identity no longer hides
+    # this branch's own contract. The guarantee is cross-identity: a `default` naming a
+    # contract locked on main must never authorise another branch.
     locked([crit("C1", "true")])
+    legacy_work_id = donectl.status()["work_id"]
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "contract")
+    git(repo, "checkout", "-q", "-b", "other")
     p = os.path.join(donectl.done_root(donectl.identity()), "ACTIVE.json")
     a = json.load(open(p))
-    a["default"] = next(iter(a["by_identity"].values()))
+    a["default"] = legacy_work_id
     a["by_identity"] = {}
     json.dump(a, open(p, "w"))
-    assert donectl.status()["work_id"] is None
+    st = donectl.status()
+    assert st["work_id"] is None and st["contract_status"] == "ABSENT", st
 
 
 def with_git(fake, fn):

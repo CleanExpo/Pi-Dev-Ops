@@ -71,3 +71,7 @@ worktree or branch.
 
   `-D` is expected: after a squash- or rebase-merge, `-d` refuses even
   though the work is merged.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- In a new worktree run `npm ci` in its own dashboard folder and create `.venv` as a real folder; never link `node_modules` or `.venv` from another checkout, since a stale lockfile there fails gates that pass in CI. Give gate runs a PATH that includes the user's `~/.local/bin`.

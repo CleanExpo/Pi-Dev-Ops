@@ -108,3 +108,7 @@ See [[proof-discipline]].
 
 [[nexus-mesh]] · [[mini-pull-needs-gui-keychain]] · [[mini-codex-review-node-live]] ·
 [[subagent-codex-sandbox-required]] · [[persistent-subagents]]
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- A gate or test run started with `nohup ... &` over ssh inherits SIGINT as ignored, and the ignore survives exec, so tests that send a real SIGINT fail in the background and pass in the foreground (22/10/2026: nine Pi-Dev-Ops mesh tests). Launch long runs through an exec shim that resets SIGINT to default, or use the Bash tool's `run_in_background` instead of `&`, and check this first when signal tests fail only in a backgrounded run.

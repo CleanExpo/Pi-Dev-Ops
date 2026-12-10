@@ -1,0 +1,18 @@
+{
+  "_comment": "Byte-exact command templates (UNI-3365 strategy S3). A handed-over step must equal one template with its slots filled; anything else is refused. There is no option or flag handling anywhere. Slot type = the slot name without trailing digits: repo, path and script are absolute paths (under this machine's home or /Volumes); ref is a git ref with optional ~N or ^N; pr and n are digits; sha is 7 to 40 hex; fields is comma separated words; slug is an Owner/Repo listed in machines.json _slugs. A template holding ' && ' is a render convenience: the checker matches each step on its own. To add a form, add a template and a line in references/good-commands.txt.",
+  "templates": {
+    "git-status": "git -C {repo} status",
+    "git-log": "git -C {repo} log --oneline -{n}",
+    "git-show": "git -C {repo} show {ref}",
+    "git-diff-stat": "git -C {repo} diff {ref}...{ref2} --stat",
+    "git-fetch": "git -C {repo} fetch origin",
+    "git-merge-main": "git -C {repo} merge --no-edit origin/main",
+    "git-fetch-merge": "git -C {repo} fetch origin && git -C {repo2} merge --no-edit origin/main",
+    "gh-pr-view": "gh pr view {pr}",
+    "gh-pr-view-json": "gh pr view {pr} --json {fields}",
+    "gh-pr-checks": "gh pr checks {pr}",
+    "ls-dir": "ls {path}",
+    "test-dir": "test -d {path}",
+    "merge-ready": "python3 {script} --repo {slug} --pr {pr} --head {sha} --wait {n}"
+  }
+}

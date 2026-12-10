@@ -95,7 +95,7 @@ question, not into the code.
 
 Follow [`pr-release-gate`](../pr-release-gate/SKILL.md) end to end; do not shortcut it here.
 In short: provision on the pinned Node, run the full definition of done and the CI mirror,
-get an independent review in the lane order that skill sets (Codex, then Cursor, then a fresh
+get an independent review in the lane order that skill sets (Codex, then a fresh
 Claude session), drain P0/P1, issue the receipt on the
 exact head SHA, push, wait for GitHub to run that SHA, then open a **draft** PR with the
 `env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0` prefix. For UI changes

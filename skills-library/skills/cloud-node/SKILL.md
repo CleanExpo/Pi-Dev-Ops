@@ -46,7 +46,7 @@ burns a session before it is disproved. All verified in a live container on 2026
 | **GitHub** | Yes. This is the only channel to the rest of the estate. |
 | **Tailscale** | **No.** It can never be an `ssh` dispatch target, and cannot reach `mini-ts` or `win-ts`. |
 | **Codex CLI** | **No.** No binary, no `~/.codex`, no `OPENAI_*`. Signing in to Codex on a workstation does not change this. Dispatch Codex work to the Mini. |
-| **OpenRouter** | **No key.** `curl` returns `000`. The free-model tier is machine-side only. |
+| **OpenRouter** | **No key, and none is wanted.** `curl` returns `000`. Its only approved uses (review corroboration, CARSI research) run on the workstations. |
 | **estate-sync** | **No.** It installs a LaunchAgent or a Task Scheduler job; this container is ephemeral and has neither. `cloud-pull.sh` is the substitute. |
 | **Peer messaging** | Sometimes. `ListAgents` shows other live sessions when there are any; usually there are none. Do not build on it — use `estate-mailbox`. |
 | **Compute** | Real and usable: 4 cores / 16 GB measured. Good for analysis, review prep, and repo work. |

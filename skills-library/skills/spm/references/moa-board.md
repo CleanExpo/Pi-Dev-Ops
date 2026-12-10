@@ -139,3 +139,4 @@ turns.
 | Ship / go-live readiness | qa-verification-lead, ops-cost-realist, security-reviewer, judge |
 | Strategic / go-no-go | product-manager, judge (+ boardroom is nexus's tool, NOT a seat here — do not double-bench) |
 | Data / schema / migration | architect, security-reviewer, qa-verification-lead, ops-cost-realist, judge |
+| Client-facing visual (screen, console, portal, prototype, canvas, deck) | ux-reviewer, domain-specialist = design (`synthex-design` / `design-intelligence`), judge; the blind `design-critic` agent scores the renders against a screenshot of the live product. Seat 7's must_fix always includes "every colour, font and image traces to the design brief" (`design-gate.md`), and the build ends only when `scripts/design_gate.py` exits 0 |

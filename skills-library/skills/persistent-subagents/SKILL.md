@@ -55,3 +55,8 @@ specifics live only in prompt/resume messages. Test: still true on resume #8?
 - Durable truth lives in commits, reports, and tickets — the agent's memory must survive
   the agent by design, not luck.
 - **Completion criterion:** every T1 retirement leaves a written handoff artifact.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- At takeover and between big steps, launch a read-only scout subagent with a "what is missing" brief: open PRs on all repos with owners, Linear Urgent and High, peer sessions, the Mini, money and deadline notes, main CI state. It reports at most 25 ranked lines to a scout file, its findings are leads until re-probed, and the brief states what is already known so it reports only gaps (founder, 23/10/2026).
+- Append each resumable subagent's id and purpose to the task's private working notes in the same step that starts it, because after a context summary the id is gone and ListAgents shows peer sessions only. Recovery: list the session's `tasks/` folder for `<full-id>.output` files.

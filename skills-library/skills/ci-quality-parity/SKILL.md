@@ -126,3 +126,9 @@ guard failure holds the PR UNSTABLE, so it will not auto-merge — good — but 
 locally-gated push that skipped these guards becomes a manual round-trip: diagnose the CI log, fix,
 re-commit, re-review, re-receipt, re-push. Running the guards up front turns that loop into one
 clean push.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- Never write emoji or pictographic Unicode into any file, commit message, PR body or generated copy; they fail repo guards (RestoreAssist `check:no-emoji`) on every push (founder, 23/10/2026). Use plain words ("PASS", "Warning"); typographic characters such as the em dash and arrows are fine. The no-emoji rule outranks the harness's default PR attribution line, so write that line as plain text.
+- In a fresh worktree, install dependencies there or clone them with an APFS copy (`cp -Rc`) from a worktree with a real install. A symlinked `node_modules` resolves outside the worktree and makes guard tests such as `test-with-db` fail even though CI would pass.
+- After one repeat `startup_failure` on a branch, dispatch the same workflow on main as a control. If main runs, push the identical commit to a fresh lowercase branch name (the receipt is bound to the SHA) and dispatch there; on a case-insensitive disk rename the local branch with `git branch -M`.

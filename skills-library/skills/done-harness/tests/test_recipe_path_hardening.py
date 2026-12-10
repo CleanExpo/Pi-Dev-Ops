@@ -38,6 +38,16 @@ DONECTL = HERE.parent / "scripts" / "donectl.py"
 # caller - not from NVM_SYMLINK, not from ProgramFiles.
 NODE_DIRS = (r"C:\Program Files\nodejs", r"C:\nvm\nodejs")
 
+# And Git's own command directory, after the node directories. Found 07/12/2026 on CARSI
+# work w_decea2860352: the CARSI course-tool suite spawns git, so under the allowlist every
+# such test died with "spawnSync git ENOENT" and four criteria read FAILED for a tooling
+# reason, while the same suite passed 114 of 115 (1 skip) through npm in a normal shell.
+# Only Git\cmd: it holds git.exe and its own helpers. Git\bin and Git\usr\bin hold
+# bash, sh, find, sort and the rest of a POSIX userland, which no recipe asked for.
+GIT_DIRS = (r"C:\Program Files\Git\cmd",)
+NOT_GIT_DIRS = (r"C:\Program Files\Git\bin", r"C:\Program Files\Git\usr\bin",
+                r"C:\Program Files\Git\mingw64\bin")
+
 
 def load():
     spec = importlib.util.spec_from_file_location("_donectl_path", str(DONECTL))
@@ -134,20 +144,61 @@ class TheWindowsRecipePathReachesNode(unittest.TestCase):
             "NODE_HOME": r"C:\ATTACKER\node",
             "SYSTEMROOT": r"C:\ATTACKER",
             "SOMETHING_NOBODY_LISTED": r"C:\ATTACKER\anything",
+            "GIT_INSTALL_ROOT": r"C:\ATTACKER\git",
+            "GIT_EXEC_PATH": r"C:\ATTACKER\git\libexec",
         }
-        present = set(NODE_DIRS)
+        present = set(NODE_DIRS + GIT_DIRS)
         for v in hostile.values():
             present.update(p for p in v.split(";") if p)
             present.add(os.path.join(v, "nodejs"))
 
-        clean = self._recipe_path(present=NODE_DIRS, caller_env={})
+        clean = self._recipe_path(present=NODE_DIRS + GIT_DIRS, caller_env={})
         path = self._recipe_path(present=present, caller_env=hostile)
         self.assertEqual(path, clean,
                          "the caller's environment changed the recipe PATH: %r" % (path,))
         self.assertFalse([p for p in path if "ATTACKER" in p.upper()],
                          "a caller-named directory reached the recipe PATH: %r" % (path,))
 
+    def test_the_git_directory_comes_after_every_system_and_node_directory(self):
+        """The same rule as node, one tool over: Git\\cmd is appended LAST, so nothing in
+        it can answer for a system tool, and after node, so it cannot answer for node."""
+        system = self._system_path()
+        for d in GIT_DIRS:
+            self.assertNotIn(d, system, "a Git directory is in the system allowlist itself")
+        path = self._recipe_path(present=NODE_DIRS + GIT_DIRS, caller_env={})
+        self.assertEqual(path, system + list(NODE_DIRS) + list(GIT_DIRS),
+                         "Git\\cmd must be appended LAST, after the node directories, or a "
+                         "recipe whose tests spawn git fails with ENOENT: %r" % (path,))
+
+    def test_only_gits_cmd_directory_is_added(self):
+        """Git\\bin and Git\\usr\\bin are present on every Git for Windows install and
+        carry a whole POSIX userland. Present or not, they are never added."""
+        system = self._system_path()
+        path = self._recipe_path(present=GIT_DIRS + NOT_GIT_DIRS, caller_env={})
+        self.assertEqual(path, system + list(GIT_DIRS),
+                         "only Git\\cmd may be appended: %r" % (path,))
+
+    def test_an_absent_git_directory_is_not_added(self):
+        system = self._system_path()
+        path = self._recipe_path(present=NODE_DIRS, caller_env={})
+        self.assertEqual(path, system + list(NODE_DIRS),
+                         "an absent Git directory was added: %r" % (path,))
+
     # ------------------------------------------------------------- the behaviour
+    def test_git_actually_runs_from_a_recipe_on_windows(self):
+        """Bare `git` from a REAL recipe under the real hardened environment. Skips, and
+        says so, where it cannot prove anything."""
+        if os.name != "nt":
+            self.skipTest("the Windows branch of _run runs only on Windows")
+        installed = [d for d in GIT_DIRS if os.path.isfile(os.path.join(d, "git.exe"))]
+        if not installed:
+            self.skipTest("git.exe is in none of %r on this machine" % (GIT_DIRS,))
+        rc, out = self.donectl._run("git --version", cwd=None)
+        self.assertEqual(rc, 0,
+                         "git is installed in %s but a recipe cannot run it: rc=%s out=%r"
+                         % (installed[0], rc, out))
+        self.assertRegex(out.strip(), r"^git version \d+\.")
+
     def test_node_actually_runs_from_a_recipe_on_windows(self):
         """The behavioural case: bare `node` from a REAL recipe, under the real hardened
         environment. Only a Windows host with node in one of the fixed directories can

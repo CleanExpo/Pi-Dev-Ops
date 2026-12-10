@@ -84,3 +84,7 @@ but the data is stale and the question is time-sensitive (then supplement, don't
 Built 2026-07-08 to make the estate's existing deterministic-retrieval engine (`brain.js`, see memory
 [[second_brain_deterministic_retrieval]]) a **global, always-on recall gate** usable inside Nexus —
 rather than a CLI only some flows remember to run. Standard: vault `Wiki/second-brain-standard.md`.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- Ground every creative, marketing or product skill in two sources before writing (founder, 23/10/2026): the wiki section for that project, and a fresh outward scan (X, YouTube, named creators, dated this month). Model memory is the last resort and must be labelled. Name the reference followed so "generic" is checkable.

@@ -20,7 +20,7 @@ def run(cmd, cwd, env=None):
 
 
 def gate(home, tool, tool_input, cwd):
-    env = dict(os.environ, HOME=home, PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, HOME=home, USERPROFILE=home, PYTHONDONTWRITEBYTECODE="1")
     p = subprocess.run([sys.executable, HOOK], input=json.dumps(
         {"tool_name": tool, "tool_input": tool_input, "cwd": cwd}), capture_output=True,
         text=True, env=env)
@@ -53,7 +53,7 @@ def main():
         open(os.path.join(repo, "a.txt"), "w").write("a\n")
         run(["git", "add", "-A"], repo)
         run(["git", "commit", "-q", "-m", "i"], repo)
-        env = dict(os.environ, HOME=home)
+        env = dict(os.environ, HOME=home, USERPROFILE=home)
         run([sys.executable, os.path.join(HARNESS, "scripts", "donectl.py"), "init"], repo, env)
         run(["git", "add", "-A"], repo)
         run(["git", "commit", "-q", "-m", "done tree"], repo)

@@ -213,7 +213,8 @@ def main():
         for op in rowops:
             op(d)
         return json.dumps(d, sort_keys=True) != before
-    jobs_lock.update_jobs(os.path.join(OPS, "jobs.json"), _run)
+    jobs_lock.update_jobs(os.path.join(OPS, "jobs.json"), _run,
+                          recovery_ids=("W-ALERT-DELIVERY", "W-TYPESAFE-CAP-UNKNOWN"))
     st["tg_fail"] = tg_fail
     st["last_spent"] = round(spent, 4); st["last_run"] = NOW
     st["unknown"] = [p for p, _ in bad]
