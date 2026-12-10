@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Keep the MacBook's live Senior Harness on CleanExpo/Pi-Dev-Ops main, safely (RA-8135, RA-8715).
 
-~/.claude/skills/senior-harness must link into LIVE. Each run: fetch main. If main moved and
+~/.claude/skills/senior-harness must link into LIVE, or be a local copy of LIVE made by the
+installer (RA-9087: the claude-stable startup check refuses links to an external volume). After
+a run that leaves LIVE on a proved commit, local copies are refreshed to it. Each run: fetch main. If main moved and
 GitHub's CI for that exact commit succeeded, build a throwaway staging copy beside the real LIVE
 checkout, prove the harness there (fresh fake session in a throwaway HOME), then move LIVE to that
 commit and prove it again. PROVED, a ref private to LIVE, names the last commit that passed; a run
@@ -26,6 +28,55 @@ GH = os.environ.get("SENIOR_HARNESS_SYNC_GH", str(HOME / ".local/bin/gh"))
 REPO = "CleanExpo/Pi-Dev-Ops"
 PROVED = "refs/worktree/senior-harness-live-sync-proved"
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+MARKER = ".pi-dev-ops-installed-copy"
+SKILLS = ("senior-harness", "model-router", "unlazy")
+
+
+def marker_field(slot, field):
+    """A field from an installed copy's marker, or None when the slot is not such a copy."""
+    marker = slot / MARKER
+    if slot.is_symlink() or not marker.is_file():
+        return None
+    for line in marker.read_text(encoding="utf-8").splitlines():
+        if line.startswith(field + "="):
+            return line[len(field) + 1:]
+    return None
+
+
+def copy_of_live(slot, skill):
+    source = marker_field(slot, "source")
+    return source is not None and Path(source).resolve() == (LIVE / "skills" / skill).resolve()
+
+
+def follows_live():
+    if LINK.is_symlink():
+        return LINK.resolve() == (LIVE / "skills/senior-harness").resolve()
+    return copy_of_live(LINK, "senior-harness")
+
+
+def refresh_copies(commit):
+    """Bring each local copy of LIVE to `commit`; return the skills that changed."""
+    changed = []
+    for skill in SKILLS:
+        slot = LINK.parent / skill
+        if not copy_of_live(slot, skill) or marker_field(slot, "commit") == commit:
+            continue
+        source = (LIVE / "skills" / skill).resolve()
+        stage = LINK.parent / f".{skill}.sync.{os.getpid()}"
+        saved = LINK.parent / f".{skill}.previous.{os.getpid()}"
+        shutil.rmtree(stage, ignore_errors=True)
+        shutil.copytree(source, stage, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+        (stage / MARKER).write_text(f"source={source}\ncommit={commit}\n", encoding="utf-8")
+        slot.rename(saved)
+        try:
+            stage.rename(slot)
+        except OSError:
+            saved.rename(slot)
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+        shutil.rmtree(saved, ignore_errors=True)
+        changed.append(skill)
+    return changed
 
 
 def run(*argv):
@@ -159,15 +210,34 @@ def sync(dry, old):
             stage.rmdir()
 
 
+def describe_slot():
+    if LINK.is_symlink():
+        return os.readlink(LINK)
+    source = marker_field(LINK, "source")
+    return f"a local copy of {source}" if source else "not a link"
+
+
+def sync_and_refresh(dry, old):
+    status = sync(dry, old)
+    if status != 0 or dry or LINK.is_symlink():
+        return status
+    head = git("rev-parse", "HEAD")
+    if head != git("for-each-ref", "--format=%(objectname)", PROVED):
+        return status
+    changed = refresh_copies(head)
+    if changed:
+        print(f"local copies refreshed to {head[:8]}: " + ", ".join(changed))
+    return status
+
+
 def main():
-    if LINK.resolve() != (LIVE / "skills/senior-harness").resolve():
-        where = os.readlink(LINK) if LINK.is_symlink() else "not a link"
-        print(f"{LINK} does not point at {LIVE}; sync skipped. It is: {where}")
+    if not follows_live():
+        print(f"{LINK} does not point at {LIVE}; sync skipped. It is: {describe_slot()}")
         return 1
     old = "unknown"
     try:
         old = git("rev-parse", "HEAD")
-        return sync("--dry-run" in sys.argv, old)
+        return sync_and_refresh("--dry-run" in sys.argv, old)
     except Exception as error:  # the schedule must see one printed reason, never a bare traceback
         try:
             now = git("rev-parse", "HEAD")

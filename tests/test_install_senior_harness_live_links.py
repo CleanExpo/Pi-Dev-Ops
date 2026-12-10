@@ -116,12 +116,16 @@ def test_the_flag_moves_links_off_a_clean_checkout(home: Path, live: Path, args:
     result = _run(home, *args)
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.count("UPDATE  ") == 10
+    # Seven links move; Claude's three slots become local copies (RA-9087).
+    assert result.stdout.count("UPDATE  ") == 7
+    assert result.stdout.count("COPY    ") == 3
     after = _snapshot(home)
     if "--dry-run" in args:
         assert after == before
     else:
         assert all(target.startswith(f"{REPO_ROOT}/") for target in after.values())
+        copied = home / ".claude" / "skills" / "senior-harness"
+        assert copied.is_dir() and not copied.is_symlink()
 
 
 def test_the_flag_moves_the_entry_link_with_entry_only(home: Path, live: Path) -> None:

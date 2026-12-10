@@ -219,7 +219,9 @@ def test_installer_dry_run_reports_the_plan_and_changes_nothing(tmp_path: Path) 
     home.mkdir()
     result = _run_installer(home, "--dry-run")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.count("LINK    ") == 10, result.stdout
+    # Codex and Agents slots plus the entry launcher are links; Claude's three are copies (RA-9087).
+    assert result.stdout.count("LINK    ") == 7, result.stdout
+    assert result.stdout.count("COPY    ") == 3, result.stdout
     assert not list(home.iterdir())
 
 def test_installer_links_every_skill_root_and_is_idempotent(tmp_path: Path) -> None:
@@ -230,9 +232,12 @@ def test_installer_links_every_skill_root_and_is_idempotent(tmp_path: Path) -> N
     for host in (".codex", ".claude", ".agents"):
         for skill in VENDORED_SKILLS:
             link = home / host / "skills" / skill
+            assert (link / "SKILL.md").is_file()
+            if host == ".claude":  # local copies, RA-9087
+                assert link.is_dir() and not link.is_symlink()
+                continue
             assert link.is_symlink()
             assert Path(os.readlink(link)) == SKILL_ROOT / skill
-            assert (link / "SKILL.md").is_file()
 
     second = _run_installer(home)
     assert second.returncode == 0, second.stderr

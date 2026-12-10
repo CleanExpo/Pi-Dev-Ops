@@ -12,6 +12,17 @@ INSTALLER = REPO_ROOT / "skills" / "senior-harness" / "scripts" / "install_senio
 ENTRY = REPO_ROOT / "scripts" / "pi-ceo-harness"
 
 
+COPY_MARKER = ".pi-dev-ops-installed-copy"
+
+
+def _assert_local_copy(installed: Path, skill: str) -> None:
+    """RA-9087: Claude's slots are real copies the claude-stable startup check accepts."""
+    assert installed.is_dir() and not installed.is_symlink()
+    assert (installed / COPY_MARKER).is_file()
+    source = REPO_ROOT / "skills" / skill
+    assert (installed / "SKILL.md").read_bytes() == (source / "SKILL.md").read_bytes()
+
+
 def test_installer_aligns_three_skill_roots_to_one_control_stack(tmp_path: Path) -> None:
     environment = dict(os.environ, HOME=str(tmp_path))
     subprocess.run(["bash", str(INSTALLER)], check=True, env=environment, capture_output=True, text=True)
@@ -19,6 +30,9 @@ def test_installer_aligns_three_skill_roots_to_one_control_stack(tmp_path: Path)
     for host in (".codex", ".claude", ".agents"):
         for skill in ("senior-harness", "model-router", "unlazy"):
             installed = tmp_path / host / "skills" / skill
+            if host == ".claude":
+                _assert_local_copy(installed, skill)
+                continue
             assert installed.is_symlink()
             assert installed.resolve() == (REPO_ROOT / "skills" / skill).resolve()
     entry = tmp_path / ".local" / "bin" / "pi-ceo-harness"
@@ -238,6 +252,6 @@ def test_installer_links_into_a_checkout_that_ignores_every_slot_and_leaves_it_c
 
     for skill in OWNED_SKILLS:
         installed = checkout / "skills" / skill
-        assert installed.is_symlink()
-        assert installed.resolve() == (REPO_ROOT / "skills" / skill).resolve()
+        # Every slot under ~/.claude/skills is a local copy (RA-9087), ignored by the checkout.
+        _assert_local_copy(installed, skill)
     assert _git(checkout, "status", "--porcelain", "--untracked-files=all") == ""

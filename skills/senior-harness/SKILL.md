@@ -30,9 +30,18 @@ Install the same control stack into all three skill discovery roots with:
 bash skills/senior-harness/scripts/install_senior_harness.sh
 ```
 
-Add `--dry-run` to print the exact link plan without changing anything. The installer refuses to
-replace a real directory and rolls every link back if any root fails, so a partial install cannot
-leave the three roots on different control stacks.
+Add `--dry-run` to print the exact plan without changing anything. The installer refuses to
+replace a real directory it did not make and rolls every change back if any root fails, so a
+partial install cannot leave the three roots on different control stacks.
+
+Claude's three slots under `~/.claude/skills` are real local copies, not links (RA-9087). The
+claude-stable launcher's startup check (`~/.local/share/claude-stable/startup-preflight.py`)
+refuses to start Claude unless `senior-harness` there is a local directory, and refuses any link
+under `~/.claude/skills` that reaches an external drive, so an unmounted drive can never remove
+the safeguard. Each copy carries a `.pi-dev-ops-installed-copy` marker naming its source checkout
+and commit; `run_setup_driver.sh` imports `app.server` from that source. The installer replaces a
+copy only when the marker is present or the folder already matches the source, and reports an
+up-to-date copy as `CURRENT`. Do not turn these slots back into links: Claude will refuse to start.
 
 A link that already resolves to another copy is live, so the installer refuses (exit `3`) to move
 it and names both copies. Find out why it points there first. `--move-live-links` allows the move,
@@ -45,7 +54,9 @@ moving that copy: when main has green CI it proves the commit in a throwaway sta
 the real live copy, moves the live copy, proves it again, and returns to the old commit on failure
 (or reports `ROLLBACK FAILED` and keeps your file, if one changed meanwhile and Git refuses). It
 records the last commit that passed; a run that finds another commit there proves it or goes back.
-It stops, changing nothing, if the Claude link points elsewhere or the live copy has local changes.
+It stops, changing nothing, if Claude's slot is neither a link to the live copy nor an installed
+copy of it, or the live copy has local changes. When Claude's slots are installed copies of the live
+copy, each run that leaves the live copy on a proved commit refreshes them to that commit.
 Add `--dry-run` to stop after the staging proof. Use it, not the installer, to update that copy.
 
 This aligns `senior-harness`, `model-router`, and `unlazy` under `~/.codex/skills`,
@@ -56,10 +67,10 @@ Ownership: Pi-Dev-Ops owns `senior-harness`, `model-router`, and `unlazy` (decid
 The receipt binds the three folders as one control stack, so they live and change together here.
 No other repository may track copies of them in a skill root. The skills-library checkout at
 `~/.claude` must ignore `skills/senior-harness`, `skills/model-router`, and `skills/unlazy` (no
-trailing slash, because the slots are symlinks). The installer refuses, with exit `3`, any slot that
+trailing slash, so the rule matches a link or a folder). The installer refuses, with exit `3`, any slot that
 an enclosing Git checkout tracks or does not ignore, because a later pull there could re-vendor,
-overwrite, or delete the link. Stray real copies outside a checkout are not removed for you: move
-them aside, then rerun the installer.
+overwrite, or delete the slot. A real folder the installer did not make is not removed for you:
+move it aside, then rerun the installer.
 
 Lifecycle hooks invoke `scripts/run_setup_driver.sh`. The runner prefers an explicit
 `SENIOR_HARNESS_PYTHON`, then the canonical checkout's `.venv`, then ambient `python3` when it is
