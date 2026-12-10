@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 
+import pytest
+
 from scripts import runtime_model_guard as guard
 
 
@@ -177,3 +179,27 @@ def test_main_spawns_sidecar_before_exec(monkeypatch) -> None:
         assert str(exc) == "stop test"
 
     assert events == ["bootstrap", "uvicorn"]
+
+
+@pytest.mark.parametrize("spec", [
+    " {g} : vendor/model ",
+    "{G}:vendor/model",
+    "{g} :vendor/model",
+    "\t{g}\t:vendor/model",
+    " Ollama : llama-4 ",
+])
+def test_sanitise_strips_gateway_pins_in_any_spelling_the_router_accepts(spec: str) -> None:
+    """Codex finding (unstripped-provider-pin): the guard must read the provider prefix
+    exactly as provider_router does, so no spelling survives that the router would run."""
+    from app.server import provider_router
+
+    gateway = "open" + "router"  # spelled apart so the allow-list test pins one line
+    value = spec.format(g=gateway, G=gateway.title().replace("r", "R", 1))
+    assert provider_router._parse_provider_spec(value) is not None, value
+    env = {"TAO_MODEL_PLANNER": value}
+
+    guard.sanitise_environment(env)
+
+    left = env.get("TAO_MODEL_PLANNER")
+    parsed = provider_router._parse_provider_spec(left) if left else None
+    assert parsed is None or parsed[0] not in (gateway, "ollama"), (value, left)

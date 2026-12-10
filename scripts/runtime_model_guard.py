@@ -47,12 +47,17 @@ def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+BANNED_SPEC_PROVIDERS = frozenset({"ollama", "openrouter"})
+
+
 def _is_banned_model_spec(value: str) -> bool:
     lowered = (value or "").strip().lower()
     # UNI-3841: subscription accounts only. A per-role pin to the API-key model
     # gateway is stripped like a local-model pin; the router then uses its
-    # subscription-CLI default.
-    return "gemma" in lowered or lowered.startswith(("ollama:", "openrouter:"))
+    # subscription-CLI default. The provider is read exactly as
+    # provider_router._parse_provider_spec reads it (first colon, trimmed).
+    provider = lowered.split(":", 1)[0].strip() if ":" in lowered else ""
+    return "gemma" in lowered or provider in BANNED_SPEC_PROVIDERS
 
 
 def sanitise_environment(environ: MutableMapping[str, str]) -> list[str]:

@@ -165,7 +165,8 @@ def test_codex_provider_reads_the_schema_bound_reply_from_codex_exec():
         fake.chmod(0o755)
         cases = Path(t) / "c.jsonl"
         cases.write_text(json.dumps({"id": "c1", "task": "t", "criteria": [{"key": "accuracy", "description": "d"}],
-                                     "context": "x", "current": "a", "challenger": "b"}) + "\n")
+                                     "context": "x", "current": "a", "challenger": "b",
+                                     "current_vendor": "anthropic", "challenger_vendor": "anthropic"}) + "\n")
         out = Path(t) / "v.jsonl"
         env = dict(os.environ, PATH=str(bindir) + os.pathsep + os.environ.get("PATH", ""))
         r = subprocess.run([sys.executable, str(HERE / "prove_judge.py"), str(cases), "--out", str(out)],
@@ -174,6 +175,36 @@ def test_codex_provider_reads_the_schema_bound_reply_from_codex_exec():
         row = json.loads(out.read_text().splitlines()[0])
         # A wins in both orders, so current wins first and challenger wins second: a tie.
         assert row["overall"] == "tie" and row["raw_orders"] == ["current", "challenger"], row
+
+
+def _judge_refusal(case_extra, *flags):
+    with tempfile.TemporaryDirectory() as t:
+        case = {"id": "c1", "task": "t", "criteria": [{"key": "accuracy", "description": "d"}],
+                "context": "x", "current": "a", "challenger": "b", **case_extra}
+        cases = Path(t) / "c.jsonl"
+        cases.write_text(json.dumps(case) + "\n")
+        out = Path(t) / "v.jsonl"
+        r = run(HERE / "prove_judge.py", cases, "--out", out, *flags)
+        return r, out.exists()
+
+
+def test_judge_refuses_a_contestant_from_its_own_vendor():
+    # The default judge is GPT via codex, so a GPT-made output may not be judged by it.
+    # It must stop before any judging call, not record a verdict.
+    for extra in ({"current_vendor": "OpenAI", "challenger_vendor": "anthropic"},
+                  {"current_vendor": "anthropic", "challenger_vendor": "codex"}):
+        r, wrote = _judge_refusal(extra)
+        assert r.returncode != 0 and "vendor" in r.stderr.lower() and not wrote, (extra, r.stderr)
+    r, wrote = _judge_refusal({"current_vendor": "claude", "challenger_vendor": "anthropic"},
+                              "--provider", "anthropic", "--model", "m")
+    assert r.returncode != 0 and "vendor" in r.stderr.lower() and not wrote, r.stderr
+
+
+def test_judge_refuses_cases_without_vendor_provenance():
+    r, wrote = _judge_refusal({})
+    assert r.returncode != 0 and "vendor" in r.stderr.lower() and not wrote, r.stderr
+    j = _judge_module()
+    assert j.vendor_conflict("mock", {}) is None  # the pipeline mock is never evidence
 
 
 if __name__ == "__main__":  # run-estate-checks runs this file directly: every test must execute

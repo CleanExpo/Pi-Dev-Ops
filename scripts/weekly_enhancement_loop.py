@@ -36,14 +36,12 @@ LOG_DIR = REPO_ROOT / ".harness" / "enhancement-loop"
 WORKSPACE_ROOT = Path(os.environ.get("ENHANCE_WORKSPACE", "/tmp/pi-ceo-enhance"))
 TRUSTED_HOME = Path(tempfile.gettempdir()) / "pi-ceo-enhance-trusted-home"
 
-# Subscription accounts only (UNI-3841): the API-key gateway and its model ladder are
-# removed. Until a `claude`/`codex` CLI transport fills `_model_transport`, every run
-# stops with NO_TRANSPORT_MESSAGE before it clones, spends or calls anything.
+# Subscription accounts only (UNI-3841): no API-key gateway. Until a `claude`/`codex` CLI
+# transport fills `_model_transport`, a run stops before it reads, clones or calls anything.
 NO_TRANSPORT_MESSAGE = (
-    "weekly enhancement loop is paused: it has no subscription-CLI model transport. "
-    "Its former API-key gateway was removed under the subscription-accounts-only rule "
-    "(UNI-3835). Nothing was cloned, spent or called. The rewrite is tracked in "
-    "skills/weekly-enhancement-loop/SKILL.md."
+    "weekly enhancement loop is paused: it has no subscription-CLI model transport "
+    "(subscription accounts only, UNI-3835). Nothing was cloned, spent or called. "
+    "The rewrite is tracked in skills/weekly-enhancement-loop/SKILL.md."
 )
 
 MODEL_HANDOFF = os.environ.get("ENHANCE_MODEL_HANDOFF", "")
@@ -394,7 +392,6 @@ def run_phase(
     if role not in ROLE_MAX_TOKENS:
         raise ValueError(f"unknown role: {role}")
     transport = _require_transport()
-    # Reject an unpriced override before any model call.
     if model not in MODEL_PRICING_USD_PER_M:
         raise CostAccountingError(f"authoritative pricing missing for model {model}")
     messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
@@ -1027,14 +1024,17 @@ def _append_result(run_log: Path, result: dict[str, Any]) -> None:
         handle.write(json.dumps(result, sort_keys=True) + "\n")
 
 
-def _preflight(dry_run: bool) -> int | None:
-    """Stop before any repo work when no subscription transport exists (UNI-3841)."""
+def _preflight() -> int | None:
+    """Stop before any repository read when no subscription transport exists (UNI-3841)."""
     if _model_transport is None:
         log.error("%s", NO_TRANSPORT_MESSAGE)
         return 2
+    return None
+
+
+def _require_forge_credential(dry_run: bool) -> None:  # a dry run never touches the forge
     if not dry_run:
         _gh_token()
-    return None
 
 
 def main() -> int:
@@ -1050,13 +1050,14 @@ def main() -> int:
     if reason := _kill_switch_tripped():
         log.error("kill-switch: %s — aborting", reason)
         return 2
+    if (refused := _preflight()) is not None:
+        return refused
     try:
         repos = [validate_repo(args.repo)] if args.repo else load_repos()
     except (ValueError, KeyError, json.JSONDecodeError) as exc:
         log.error("repository validation failed: %s", exc)
         return 2
-    if (refused := _preflight(args.dry_run)) is not None:
-        return refused
+    _require_forge_credential(args.dry_run)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     run_log = LOG_DIR / f"{_dt.date.today().isoformat()}.jsonl"
     spent: dict[str, float] = {"usd": 0.0}

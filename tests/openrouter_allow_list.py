@@ -22,7 +22,7 @@ ALLOWED = {
     "evals/golden/provider_router_roles.yaml": ("margot-exception", 2, "d5efb03fef23b480", "lines 54-59 pin margot.casual to openrouter nemotron :free (exception fixture)"),
     "swarm/margot_bot.py": ("margot-exception", 2, "f65e7343c0e8c0ec", "line 1483 comment/code relies on role=margot.casual :free ladder; 1174 comment only"),
     # ---- no-route: names OpenRouter but sends no work there
-    "scripts/runtime_model_guard.py": ("no-route", 1, "fff729de2903fcae", "strips any gateway pin from the environment (UNI-3841)"),
+    "scripts/runtime_model_guard.py": ("no-route", 1, "339ea6b1f72f25cc", "bans gateway model specs and strips gateway pins (UNI-3841)"),
     ".github/file-length.baseline.txt": ("no-route", 1, "4190417e1688fe70", "documentation / notes"),
     ".github/frozen-paths.txt": ("no-route", 1, "28ce4cd47201b825", "documentation / notes"),
     ".github/function-length.baseline.txt": ("no-route", 2, "81b86834530cae0d", "documentation / notes"),

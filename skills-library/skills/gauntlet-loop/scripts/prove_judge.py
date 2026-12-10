@@ -13,7 +13,9 @@ Input: JSONL, one case per line:
    "current": "output of the current version",
    "challenger": "output of the challenger",
    "current_check": "optional AUTOMATED CHECK result for current",
-   "challenger_check": "optional AUTOMATED CHECK result for challenger"}
+   "challenger_check": "optional AUTOMATED CHECK result for challenger",
+   "current_vendor": "who made current: anthropic | openai | ...",      # required
+   "challenger_vendor": "who made challenger: anthropic | openai | ..."}  # required
 
 Output: JSONL verdicts (one per case) for scripts/scoreboard.py.
 
@@ -95,6 +97,28 @@ def prompt_for(case, a, b, a_check, b_check):
         f"{block('A', a, a_check)}\n\n{block('B', b, b_check)}\n\n"
         "Judge each criterion, give an overall verdict, and list defects for A and B."
     )
+
+
+JUDGE_VENDOR = {"codex": "openai", "openai": "openai", "anthropic": "anthropic"}
+VENDOR_ALIASES = {"codex": "openai", "gpt": "openai", "chatgpt": "openai", "claude": "anthropic"}
+
+
+def vendor_conflict(provider, case):
+    """Why this judge may not judge this case, or None. Fails closed: a case that does not
+    say who made each output cannot be checked, so it is refused (mock is never evidence)."""
+    judge = JUDGE_VENDOR.get(provider)
+    if judge is None:
+        return None
+    makers = []
+    for field in ("current_vendor", "challenger_vendor"):
+        raw = str(case.get(field) or "").strip().lower()
+        if not raw:
+            return f"case {case.get('id')!r} has no {field}; the judge vendor cannot be checked"
+        makers.append(VENDOR_ALIASES.get(raw, raw))
+    if judge in makers:
+        return (f"case {case.get('id')!r}: judge vendor {judge!r} made one of the outputs; "
+                "use a judge from another vendor, or hard checks only")
+    return None
 
 
 def call_judge(args, case, a, b, a_check, b_check):
@@ -236,6 +260,9 @@ def main():
         sys.exit(f"--model is required with --provider {args.provider}")
     args.criteria_list = json.load(open(args.criteria)) if args.criteria else None
     cases = [json.loads(l) for l in open(args.cases) if l.strip()]
+    conflicts = [why for c in cases if (why := vendor_conflict(args.provider, c))]
+    if conflicts:  # refuse before any judging call: no verdict file is written
+        sys.exit("refused, judge vendor check:\n  " + "\n  ".join(conflicts))
 
     results = []
     with cf.ThreadPoolExecutor(args.workers) as ex:

@@ -56,3 +56,34 @@ def test_loop_source_names_no_model_gateway():
 
     for marker in ("openrouter", "/v1/messages", "/chat/completions", "api_key"):
         assert marker not in source, marker
+
+
+@pytest.mark.parametrize("argv, target", [
+    (["weekly_enhancement_loop.py"], "load_repos"),
+    (["weekly_enhancement_loop.py", "--repo", "CleanExpo/Pi-Dev-Ops"], "validate_repo"),
+])
+def test_main_refuses_before_reading_the_repo_registry(monkeypatch, caplog, argv, target):
+    """Codex finding (preflight-after-repo-read): with no transport the loop must refuse
+    before it touches the registry, so a missing registry cannot crash it first."""
+    def boom(*_a):
+        raise FileNotFoundError("registry missing")
+
+    monkeypatch.setattr(wel, "_model_transport", None)
+    monkeypatch.setattr(wel, "_kill_switch_tripped", lambda: None)
+    monkeypatch.setattr(wel, target, boom)
+    monkeypatch.setattr(wel.sys, "argv", argv)
+
+    with caplog.at_level("ERROR"):
+        assert wel.main() == 2
+    assert "paused" in caplog.text
+
+
+def test_launchd_job_has_no_timed_trigger():
+    """Codex finding (schedule-left-active): both schedulers are paused, not only GitHub's."""
+    import plistlib
+
+    job = plistlib.loads(
+        (ROOT / "scripts" / "launchd" / "com.piceo.weekly-enhancement-loop.plist").read_bytes())
+
+    assert "StartCalendarInterval" not in job and "StartInterval" not in job
+    assert job.get("RunAtLoad") is False and "KeepAlive" not in job and "WatchPaths" not in job
