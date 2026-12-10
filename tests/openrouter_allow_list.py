@@ -39,8 +39,6 @@ ALLOWED = {
     ".spm/fable-estate-upgrade.md": ("no-route", 1, "e089907fad810dcf", "documentation / notes"),
     "CONTEXT.md": ("no-route", 3, "7611d15482f590b5", "documentation / notes"),
     "PLAN.md": ("no-route", 1, "5dc7408b38a1f1bd", "documentation / notes"),
-    "agentskills.json": ("no-route", 1, "46cb133664201488", "mention-only (comment/label/constant/config; no call)"),
-    "agentskills.yaml": ("no-route", 1, "156e5a0326b75913", "mention-only (comment/label/constant/config; no call)"),
     "app/server/agents/feedback_loop.py": ("no-route", 2, "5c4fe5103de71ce0", "mention-only (comment/label/constant/config; no call)"),
     "app/server/cron_fire_agents.py": ("no-route", 2, "48c6964a84ab4920", "mention-only (comment/label/constant/config; no call)"),
     "app/server/discovery.py": ("no-route", 2, "f87c4ba675f4d3fd", "comments/doc (13, 74); no call"),

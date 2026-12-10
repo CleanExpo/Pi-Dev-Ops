@@ -1,8 +1,8 @@
 manifest_version: 1
 package:
   name: pi-ceo-skills
-  version: 2.0.8
-  generated_at: "2026-11-30T05:10:11.708604+00:00"
+  version: 2.0.9
+  generated_at: "2026-12-10T05:53:24.819066+00:00"
   source: github.com/CleanExpo/Pi-Dev-Ops
 skills:
   - id: adversarial-review
@@ -259,7 +259,7 @@ skills:
     owner_role: Orchestrator
     status: active
     path: skills/boardroom/SKILL.md
-    sha256: c94fa459a6853dd11bef23fe2c629691ff99c817dfdc838843b19d1db622cbf6
+    sha256: 3bb322ed3c4431ee18305461888020c790fe6e7e8ec3a6972135537b56fef645
     dependencies:
       tools: []
       skills: []
@@ -1498,7 +1498,7 @@ skills:
     owner_role: (unset)
     status: (unset)
     path: skills/pi-dev-ops-model-farm/SKILL.md
-    sha256: fa87251dd1ac36f8f71d6e2eeeabb0b788ed6ff37790df95f2aab6a6391ad2b2
+    sha256: 1d0019b05176f56bce5c98ed5ed61443b2032b2050c1731397633a4966fba720
     dependencies:
       tools: []
       skills: []
@@ -2550,11 +2550,11 @@ skills:
     inferred: true
     low_confidence: true
   - id: weekly-enhancement-loop
-    description: "Weekly cross-repo self-improvement loop. Every Monday 02:00 AEST it applies the 8-Claude-Loops method (INGEST / BUILD / COMPOUND + North Star) across every repo in config/harness/projects.json, opening review PRs so all projects compound over time. Cost-optimised open-weight ladder (Qwen/DeepSeek) via OpenRouter — cheap grunt tiers, one reserved reasoner for the planner handoff (~$5/full run). Use when running, changing or reviewing the Monday cross-repo enhancement loop, its hard boundaries or its OpenRouter model ladder."
+    description: Weekly cross-repo self-improvement loop. It applies the 8-Claude-Loops method (INGEST / BUILD / COMPOUND + North Star) across every repo in config/harness/projects.json and opens review PRs, running only on subscription-account logins (never an API key). Paused until the runner has a subscription-CLI transport (UNI-3841). Use when the user asks for the weekly cross-repo self-improvement pass, or when debugging scripts/weekly_enhancement_loop.py or the enhance/weekly review PRs.
     owner_role: "\"Senior PM\""
     status: "\"wave-6\""
     path: skills/weekly-enhancement-loop/SKILL.md
-    sha256: 4d47387a8eacbf9eb613c339f0bf7b2cacae6690edf37b102103b177c1d1d5e9
+    sha256: c30080a029870586b6a8110972aa0f2ea90be4efe7ad548f01f7ee0397b4e9d6
     dependencies:
       tools: []
       skills: []
