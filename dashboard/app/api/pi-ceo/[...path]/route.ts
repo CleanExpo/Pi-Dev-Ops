@@ -28,11 +28,10 @@ function quietFallback(path: string, error: string, upstreamStatus = 502): Respo
     "X-Upstream-Status": String(upstreamStatus),
   };
 
+  // Health is the one read whose whole answer is "is it up?", so a failure keeps a
+  // failing status. No swarm fields: nothing observed them.
   if (path === "/health" || path === "/api/health") {
-    return Response.json(
-      { status: "unreachable", error, swarm_enabled: false, swarm_shadow: false },
-      { status: 200, headers },
-    );
+    return Response.json({ status: "unreachable", error }, { status: upstreamStatus, headers });
   }
 
   if (path === "/api/sessions") {
@@ -204,6 +203,15 @@ async function proxySse(path: string, clientSignal: AbortSignal): Promise<Respon
     headers: { Cookie: cookie },
     signal: clientSignal,
   }).catch(() => null);
+
+  // A refusal is not a log stream: answer it as a JSON error under its own status.
+  if (res && !res.ok) {
+    await res.body?.cancel();
+    return Response.json(
+      { error: `Pi CEO log stream failed: HTTP ${res.status}` },
+      { status: res.status, headers: { "X-Upstream-Status": String(res.status) } },
+    );
+  }
 
   if (!res || !res.body) {
     return Response.json({ error: "Pi CEO server unreachable" }, { status: 502 });
