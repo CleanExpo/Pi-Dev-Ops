@@ -55,7 +55,7 @@ def test_probe_rejects_shell_and_network_commands(tmp_path):
 
 def test_model_probe_environment_excludes_inherited_secrets(monkeypatch, tmp_path):
     captured = {}
-    monkeypatch.setenv("OPENROUTER_API_KEY", "fake-openrouter-secret")
+    monkeypatch.setenv("MODEL_PROVIDER_API_KEY", "fake-provider-secret")
     monkeypatch.setenv("GH_ENHANCE_PAT", "fake-github-secret")
 
     def fake_run(argv, **kwargs):
@@ -65,7 +65,7 @@ def test_model_probe_environment_excludes_inherited_secrets(monkeypatch, tmp_pat
     monkeypatch.setattr(wel.subprocess, "run", fake_run)
     wel._exec_tool("run_probe", {"argv": ["git", "status", "--porcelain"]}, tmp_path)
 
-    assert "OPENROUTER_API_KEY" not in captured
+    assert "MODEL_PROVIDER_API_KEY" not in captured
     assert "GH_ENHANCE_PAT" not in captured
     assert "GITHUB_TOKEN" not in captured
     assert set(captured) <= wel.MODEL_SUBPROCESS_ENV_KEYS
@@ -87,7 +87,7 @@ def test_clone_uses_scoped_gh_token_without_persisting_it(monkeypatch, tmp_path)
     assert captured["argv"][:3] == ["gh", "repo", "clone"]
     assert "fake-github-secret" not in " ".join(captured["argv"])
     assert captured["env"]["GH_TOKEN"] == "fake-github-secret"
-    assert "OPENROUTER_API_KEY" not in captured["env"]
+    assert "MODEL_PROVIDER_API_KEY" not in captured["env"]
     assert not (tmp_path / "clone" / ".git" / "config").exists()
 
 
@@ -139,30 +139,27 @@ def test_change_gate_rejects_protected_and_too_many_files(monkeypatch, tmp_path)
 
 
 def test_missing_authoritative_usage_cost_fails_closed(monkeypatch, tmp_path):
-    monkeypatch.setattr(wel, "_openrouter_key", lambda: "fake-key")
-    monkeypatch.setattr(wel, "_post", lambda *_args, **_kwargs: {"content": [], "stop_reason": "end_turn", "usage": {}})
+    monkeypatch.setattr(wel, "_model_transport", lambda *_args, **_kwargs: {"content": [], "stop_reason": "end_turn", "usage": {}})
 
     with pytest.raises(wel.CostAccountingError, match="usage.cost"):
-        wel.run_phase("monitor", wel.MODEL_SCAN, "scan", tmp_path, 1, {"usd": 0.0})
+        wel.run_phase("monitor", "fake/model", "scan", tmp_path, 1, {"usd": 0.0})
 
 
 def test_worst_case_request_is_reserved_before_call(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(wel, "_openrouter_key", lambda: "fake-key")
     monkeypatch.setattr(wel, "MAX_COST_USD", 0.000001)
-    monkeypatch.setattr(wel, "_post", lambda *_args, **_kwargs: calls.append(True))
+    monkeypatch.setattr(wel, "_model_transport", lambda *_args, **_kwargs: calls.append(True))
 
     with pytest.raises(wel.CostCeilingHit, match="reserve"):
-        wel.run_phase("monitor", wel.MODEL_SCAN, "scan", tmp_path, 1, {"usd": 0.0})
+        wel.run_phase("monitor", "fake/model", "scan", tmp_path, 1, {"usd": 0.0})
     assert calls == []
 
 
 def test_provider_cost_may_not_exceed_reserved_cost(monkeypatch, tmp_path):
-    monkeypatch.setattr(wel, "_openrouter_key", lambda: "fake-key")
     monkeypatch.setattr(wel, "MAX_COST_USD", 100.0)
     monkeypatch.setattr(
         wel,
-        "_post",
+        "_model_transport",
         lambda *_args, **_kwargs: {
             "content": [],
             "stop_reason": "end_turn",
@@ -171,12 +168,11 @@ def test_provider_cost_may_not_exceed_reserved_cost(monkeypatch, tmp_path):
     )
 
     with pytest.raises(wel.CostAccountingError, match="reserved"):
-        wel.run_phase("monitor", wel.MODEL_SCAN, "scan", tmp_path, 1, {"usd": 0.0})
+        wel.run_phase("monitor", "fake/model", "scan", tmp_path, 1, {"usd": 0.0})
 
 
 def test_phase_has_hard_iteration_and_role_token_caps(monkeypatch, tmp_path):
     payloads = []
-    monkeypatch.setattr(wel, "_openrouter_key", lambda: "fake-key")
     monkeypatch.setattr(wel, "MAX_COST_USD", 100.0)
     monkeypatch.setattr(wel, "MAX_PHASE_ITERS", 2)
 
@@ -188,9 +184,9 @@ def test_phase_has_hard_iteration_and_role_token_caps(monkeypatch, tmp_path):
             "usage": {"cost": 0.000001},
         }
 
-    monkeypatch.setattr(wel, "_post", fake_post)
+    monkeypatch.setattr(wel, "_model_transport", fake_post)
     with pytest.raises(wel.PhaseLimitHit):
-        wel.run_phase("monitor", wel.MODEL_SCAN, "scan", tmp_path, 1, {"usd": 0.0})
+        wel.run_phase("monitor", "fake/model", "scan", tmp_path, 1, {"usd": 0.0})
 
     assert len(payloads) == 2
     assert all(payload["max_tokens"] == wel.ROLE_MAX_TOKENS["monitor"] for payload in payloads)
@@ -199,8 +195,7 @@ def test_phase_has_hard_iteration_and_role_token_caps(monkeypatch, tmp_path):
 
 def test_unknown_model_without_pricing_is_rejected_before_call(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(wel, "_openrouter_key", lambda: "fake-key")
-    monkeypatch.setattr(wel, "_post", lambda *_args, **_kwargs: calls.append(True))
+    monkeypatch.setattr(wel, "_model_transport", lambda *_args, **_kwargs: calls.append(True))
 
     with pytest.raises(wel.CostAccountingError, match="pricing"):
         wel.run_phase("monitor", "unknown/provider-model", "scan", tmp_path, 1, {"usd": 0.0})
@@ -334,9 +329,8 @@ def test_workflow_quotes_dispatch_input_and_does_not_expose_secrets_job_wide():
     workflow = (ROOT / ".github" / "workflows" / "weekly-enhancement-loop.yml").read_text()
 
     job_env = workflow.split("steps:", 1)[0]
-    assert "OPENROUTER_API_KEY" not in job_env
     assert "GH_ENHANCE_PAT" not in job_env
     assert 'args+=(--repo "$TARGET_REPO")' in workflow
     assert "format('--repo {0}'" not in workflow
-    assert "OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}" in workflow
     assert "GH_ENHANCE_PAT: ${{ secrets.GH_ENHANCE_PAT }}" in workflow
+

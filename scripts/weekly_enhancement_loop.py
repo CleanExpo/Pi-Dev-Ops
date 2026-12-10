@@ -19,7 +19,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -37,23 +36,22 @@ LOG_DIR = REPO_ROOT / ".harness" / "enhancement-loop"
 WORKSPACE_ROOT = Path(os.environ.get("ENHANCE_WORKSPACE", "/tmp/pi-ceo-enhance"))
 TRUSTED_HOME = Path(tempfile.gettempdir()) / "pi-ceo-enhance-trusted-home"
 
-OPENROUTER_URL = "https://openrouter.ai/api/v1/messages"
-ANTHROPIC_VERSION = "2023-06-01"
+# Subscription accounts only (UNI-3841): no API-key gateway. Until a `claude`/`codex` CLI
+# transport fills `_model_transport`, a run stops before it reads, clones or calls anything.
+NO_TRANSPORT_MESSAGE = (
+    "weekly enhancement loop is paused: it has no subscription-CLI model transport "
+    "(subscription accounts only, UNI-3835). Nothing was cloned, spent or called. "
+    "The rewrite is tracked in skills/weekly-enhancement-loop/SKILL.md."
+)
 
-MODEL_HANDOFF = os.environ.get("ENHANCE_MODEL_HANDOFF", "deepseek/deepseek-v4-pro")
-MODEL_BUILD = os.environ.get("ENHANCE_MODEL_BUILD", "qwen/qwen3-coder-30b-a3b-instruct")
-MODEL_REVIEW = os.environ.get("ENHANCE_MODEL_REVIEW", "deepseek/deepseek-v4-flash")
-MODEL_SCAN = os.environ.get("ENHANCE_MODEL_SCAN", "qwen/qwen3-235b-a22b-2507")
+MODEL_HANDOFF = os.environ.get("ENHANCE_MODEL_HANDOFF", "")
+MODEL_BUILD = os.environ.get("ENHANCE_MODEL_BUILD", "")
+MODEL_REVIEW = os.environ.get("ENHANCE_MODEL_REVIEW", "")
+MODEL_SCAN = os.environ.get("ENHANCE_MODEL_SCAN", "")
 
-# Prices are the reviewed model-registry rates in USD per million input/output
-# tokens. Unknown overrides fail closed rather than running with an unpriced model.
+# Reservation rates in USD per million input/output tokens. Only the unit-test fixture
+# model is listed; any other model fails closed before a call.
 MODEL_PRICING_USD_PER_M: dict[str, tuple[float, float]] = {
-    "deepseek/deepseek-v4-pro": (0.435, 0.87),
-    "qwen/qwen3-coder-30b-a3b-instruct": (0.07, 0.27),
-    "deepseek/deepseek-v4-flash": (0.09, 0.28),
-    "qwen/qwen3-235b-a22b-2507": (0.09, 0.10),
-    # Unit-test fixture model. Production overrides still fail closed unless
-    # explicitly listed in this reviewed pricing registry.
     "fake/model": (0.01, 0.01),
 }
 ROLE_MAX_TOKENS = {"monitor": 2_000, "planner": 4_000, "generator": 6_000, "evaluator": 2_000}
@@ -117,6 +115,14 @@ class GitFailure(GateFailure):
     """A checked git operation failed."""
 
 
+class NoModelTransport(RuntimeError):
+    """No subscription-CLI model transport is configured; the run stops here."""
+
+
+# The one model seam: (payload, timeout) -> response. None = refuse. Never an API-key client.
+_model_transport = None
+
+
 def _kill_switch_tripped() -> str | None:
     if HARD_STOP_FILE.exists():
         return f"hard-stop file present: {HARD_STOP_FILE}"
@@ -137,13 +143,6 @@ def validate_repo(repo: str) -> str:
     if repo not in registered:
         raise ValueError(f"repository is not registered: {repo}")
     return repo
-
-
-def _openrouter_key() -> str:
-    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    if not key:
-        raise SystemExit("OPENROUTER_API_KEY missing")
-    return key
 
 
 def _gh_token() -> str:
@@ -338,21 +337,10 @@ def _exec_tool(name: str, args: dict[str, Any], cwd: Path) -> str:
         return f"ERROR: {type(exc).__name__}: {exc}"
 
 
-def _post(payload: dict[str, Any], key: str, timeout: int) -> dict[str, Any]:
-    request = urllib.request.Request(
-        OPENROUTER_URL,
-        data=json.dumps(payload).encode(),
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {key}",
-            "anthropic-version": ANTHROPIC_VERSION,
-            "content-type": "application/json",
-            "HTTP-Referer": "https://github.com/CleanExpo/Pi-Dev-Ops",
-            "X-Title": "weekly-enhancement-loop",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode())
+def _require_transport() -> Any:
+    if _model_transport is None:
+        raise NoModelTransport(NO_TRANSPORT_MESSAGE)
+    return _model_transport
 
 
 def _reserve_request_cost(payload: dict[str, Any], model: str) -> float:
@@ -403,10 +391,9 @@ def run_phase(
 ) -> str:
     if role not in ROLE_MAX_TOKENS:
         raise ValueError(f"unknown role: {role}")
-    # Reject an unpriced override before credential lookup or network activity.
+    transport = _require_transport()
     if model not in MODEL_PRICING_USD_PER_M:
         raise CostAccountingError(f"authoritative pricing missing for model {model}")
-    key = _openrouter_key()
     messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
     text_out: list[str] = []
     started = time.monotonic()
@@ -428,7 +415,7 @@ def run_phase(
             raise CostCeilingHit(
                 f"request reserve ${reserved:.6f} exceeds remaining cap ${remaining:.6f}"
             )
-        response = _post(payload, key, timeout)
+        response = transport(payload, timeout)
         charged = _authoritative_cost(response, reserved)
         if spent["usd"] + charged > MAX_COST_USD + 1e-9:
             raise CostCeilingHit(
@@ -1037,6 +1024,19 @@ def _append_result(run_log: Path, result: dict[str, Any]) -> None:
         handle.write(json.dumps(result, sort_keys=True) + "\n")
 
 
+def _preflight() -> int | None:
+    """Stop before any repository read when no subscription transport exists (UNI-3841)."""
+    if _model_transport is None:
+        log.error("%s", NO_TRANSPORT_MESSAGE)
+        return 2
+    return None
+
+
+def _require_forge_credential(dry_run: bool) -> None:  # a dry run never touches the forge
+    if not dry_run:
+        _gh_token()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", help="single registered CleanExpo owner/name; default all")
@@ -1050,14 +1050,14 @@ def main() -> int:
     if reason := _kill_switch_tripped():
         log.error("kill-switch: %s — aborting", reason)
         return 2
+    if (refused := _preflight()) is not None:
+        return refused
     try:
         repos = [validate_repo(args.repo)] if args.repo else load_repos()
     except (ValueError, KeyError, json.JSONDecodeError) as exc:
         log.error("repository validation failed: %s", exc)
         return 2
-    _openrouter_key()
-    if not args.dry_run:
-        _gh_token()
+    _require_forge_credential(args.dry_run)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     run_log = LOG_DIR / f"{_dt.date.today().isoformat()}.jsonl"
     spent: dict[str, float] = {"usd": 0.0}

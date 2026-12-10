@@ -90,8 +90,8 @@ dspy-bfs   dev accuracy=0.917 abstentions=0   (BootstrapFewShot, 4 demos from tr
   the task is already near its ceiling with the plain prompt.
 - **Cost/guardrails:** 28 LLM calls, ≈$0.0013; `kill_switch.LoopCounter` armed
   (`TAO_MAX_ITERS=400`, `TAO_MAX_COST_USD` default $5) and never tripped.
-- **Runner:** `scripts/dspy_pov.py` (dspy is NOT a repo dependency — run via
-  `uv run --with dspy python scripts/dspy_pov.py`). Raw numbers: `dspy_result.json`.
+- **Runner:** `scripts/dspy_pov.py`, removed on 10/12/2026 (UNI-3841): its only model
+  lane was an API-key gateway. Raw numbers stay in `dspy_result.json`.
 - **Implication for the 2026-07-15 ADR-006 review:** this is direct evidence for the
   Contrarian position — with a 0.944 full-set baseline and zero optimizer headroom,
   the in-repo CSV harness is sufficient; neither DSPy adoption nor a Langfuse

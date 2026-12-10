@@ -18,7 +18,6 @@ from collections.abc import MutableMapping
 
 log = logging.getLogger("runtime_model_guard")
 
-SAFE_CHEAP_MODEL = "z-ai/glm-4.7-flash"
 OMNIROUTE_PORT = "20128"
 
 # RA-7434 (founder ruling 03/09/2026): margot.casual runs on a FREE ladder that
@@ -48,13 +47,21 @@ def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+BANNED_SPEC_PROVIDERS = frozenset({"ollama", "openrouter"})
+
+
 def _is_banned_model_spec(value: str) -> bool:
     lowered = (value or "").strip().lower()
-    return "gemma" in lowered or lowered.startswith("ollama:")
+    # UNI-3841: subscription accounts only. A per-role pin to the API-key model
+    # gateway is stripped like a local-model pin; the router then uses its
+    # subscription-CLI default. The provider is read exactly as
+    # provider_router._parse_provider_spec reads it (first colon, trimmed).
+    provider = lowered.split(":", 1)[0].strip() if ":" in lowered else ""
+    return "gemma" in lowered or provider in BANNED_SPEC_PROVIDERS
 
 
 def sanitise_environment(environ: MutableMapping[str, str]) -> list[str]:
-    """Remove deprecated local/Gemma routes and pin a safe direct fallback."""
+    """Remove deprecated local/Gemma and API-key gateway routes (UNI-3841)."""
     changed: list[str] = []
 
     for key in _OLLAMA_ENV_KEYS:
@@ -73,13 +80,14 @@ def sanitise_environment(environ: MutableMapping[str, str]) -> list[str]:
             environ.pop(key, None)
             changed.append(key)
 
-    if environ.get("TAO_CHEAP_PROVIDER") != "openrouter":
-        changed.append("TAO_CHEAP_PROVIDER")
-    environ["TAO_CHEAP_PROVIDER"] = "openrouter"
-
-    if environ.get("TAO_CHEAP_REMOTE_MODEL") != SAFE_CHEAP_MODEL:
-        changed.append("TAO_CHEAP_REMOTE_MODEL")
-    environ["TAO_CHEAP_REMOTE_MODEL"] = SAFE_CHEAP_MODEL
+    # The cheap tier used to be pinned to the API-key model gateway here. With no
+    # pin the router resolves it to the subscription CLI (claude_print), which also
+    # keeps work lanes off local models. A pin supplied by the environment is
+    # removed for the same reason.
+    for key in ("TAO_CHEAP_PROVIDER", "TAO_CHEAP_REMOTE_MODEL"):
+        if key in environ:
+            environ.pop(key, None)
+            changed.append(key)
 
     return sorted(set(changed))
 
@@ -174,7 +182,6 @@ def start_model_fabric() -> subprocess.Popen[str] | None:
         env,
         "base setup",
     )
-    _hydrate_provider("openrouter", "OPENROUTER_API_KEY", env)
     _hydrate_provider("anthropic", "ANTHROPIC_API_KEY", env)
     _hydrate_provider("groq", "GROQ_API_KEY", env)
 

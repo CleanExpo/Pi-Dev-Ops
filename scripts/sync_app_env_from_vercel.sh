@@ -4,7 +4,6 @@
 # Prerequisites:
 #   cd dashboard && vercel env pull .env.local --environment=production --yes
 #
-# Merges OPENROUTER_API_KEY from ~/.hermes/.env when present (Railway-only var).
 # Never prints secret values. Writes app/.env.local with mode 600.
 set -euo pipefail
 
@@ -54,12 +53,6 @@ BACKEND_KEYS=(
   echo "TAO_HOST=127.0.0.1"
   echo "TAO_PORT=7777"
   echo "TAO_MACHINE_SHIP_MODE=0"
-  if [[ -f "${HERMES_ENV}" ]]; then
-    or_key="$(_get OPENROUTER_API_KEY "${HERMES_ENV}")"
-    if [[ -n "${or_key}" ]]; then
-      printf 'OPENROUTER_API_KEY=%s\n' "${or_key}"
-    fi
-  fi
 } > "${APP_ENV}"
 
 chmod 600 "${APP_ENV}"
