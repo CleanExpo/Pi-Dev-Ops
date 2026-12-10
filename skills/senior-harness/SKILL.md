@@ -65,7 +65,13 @@ Lifecycle hooks invoke `scripts/run_setup_driver.sh`. The runner prefers an expl
 `SENIOR_HARNESS_PYTHON`, then the canonical checkout's `.venv`, then ambient `python3` when it is
 version 3.10 or newer, then the versioned names `python3.14` down to `python3.10` on PATH (macOS
 ships `python3` as 3.9, so a newer interpreter is often installed only under its versioned name).
-If none is available, prompt submission and tool use fail closed.
+The runner also puts the Pi-Dev-Ops checkout on `PYTHONPATH` so the driver can import
+`app.server`: it walks up from the script's real location, then tries `SENIOR_HARNESS_REPO`,
+`~/Pi-Dev-Ops` and the `pi-dev-ops-mods` plugin copy. A plain copy of this skill therefore still
+works while a checkout exists. If the harness cannot run at all (no interpreter, a missing import,
+a crash or a timeout), tool use fails closed, while prompt submission and session start warn and
+let the prompt through, so a broken install never locks the operator out of typing. A deliberate
+denial from a working driver blocks on every event.
 
 Run the same driver explicitly from any Git project when hooks are unavailable or untrusted:
 
