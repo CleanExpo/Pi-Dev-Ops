@@ -61,14 +61,24 @@ fi
 # install reaches it through `cd -P` above; a plain copy (for example under
 # ~/.claude/skills or a plugin's skills-library) does not, and every hook then
 # died with ModuleNotFoundError: No module named 'app' (RA-9085). Find the
-# checkout and put it on PYTHONPATH: walk up from the real script location,
-# then SENIOR_HARNESS_REPO, then the canonical checkout, then the plugin copy.
+# checkout and put it on PYTHONPATH: walk up from the real script location, then
+# from the source an installed copy records (RA-9087), then SENIOR_HARNESS_REPO,
+# the canonical checkout and the plugin copy.
 has_app() { [ -n "$1" ] && [ -f "$1/app/server/task_routing.py" ]; }
 app_root=
-walk=$script_dir
-while [ "$walk" != "/" ] && [ -n "$walk" ]; do
-  if has_app "$walk"; then app_root=$walk; break; fi
-  walk=$(dirname -- "$walk")
+copy_source=
+marker="$script_dir/../.pi-dev-ops-installed-copy"
+if [ -f "$marker" ]; then
+  copy_source=$(sed -n 's/^source=//p' "$marker" | head -n 1)
+fi
+for start in "$script_dir" "$copy_source"; do
+  [ -n "$start" ] || continue
+  walk=$start
+  while [ "$walk" != "/" ] && [ -n "$walk" ] && [ "$walk" != "." ]; do
+    if has_app "$walk"; then app_root=$walk; break; fi
+    walk=$(dirname -- "$walk")
+  done
+  [ -n "$app_root" ] && break
 done
 if [ -z "$app_root" ]; then
   for root_option in "${SENIOR_HARNESS_REPO:-}" "${HOME:-}/Pi-Dev-Ops" \

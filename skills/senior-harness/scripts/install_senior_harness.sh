@@ -11,8 +11,9 @@
 # together here and nowhere else. Every other repository must leave these slots
 # alone. In particular the skills-library checkout at ~/.claude must ignore
 # skills/senior-harness, skills/model-router and skills/unlazy (no trailing slash:
-# the slots are symlinks) and must not track copies of them. Otherwise a pull there
-# can re-vendor, overwrite or delete what this installer links, so preflight
+# Codex and Agents slots are symlinks; Claude's are local copies, RA-9087) and
+# must not track copies of them. Otherwise a pull there could re-vendor,
+# overwrite or delete what this installer places, so preflight
 # refuses any slot that an enclosing Git checkout tracks or does not ignore.
 #
 # Live links (RA-8715): a link that resolves to another copy is in use, so it is only
@@ -201,6 +202,37 @@ refuse_moving_live_link() {
   fi
 }
 
+# Claude's three slots are real local COPIES, not links (RA-9087). The claude-stable
+# startup check (~/.local/share/claude-stable/startup-preflight.py) refuses to launch Claude
+# unless ~/.claude/skills/senior-harness is a local directory, and refuses any link under
+# ~/.claude/skills that reaches an external volume, so an unmounted drive can never take
+# the safeguard away. A copy works because run_setup_driver.sh finds the checkout that
+# holds app/ (RA-9085), starting from the source named in the copy's marker. Codex and
+# Agents slots stay links. live_sync.py refreshes the copies when it moves the live
+# checkout; otherwise rerun this installer to refresh them.
+COPY_ROOT="$HOME/.claude/skills"
+COPY_MARKER=".pi-dev-ops-installed-copy"
+
+is_copy_slot() { [[ "$(dirname -- "$1")" == "$COPY_ROOT" ]]; }
+
+same_tree() {
+  diff -rq -x __pycache__ -x .pytest_cache -x "$COPY_MARKER" -- "$1" "$2" >/dev/null 2>&1
+}
+
+# A real folder at the copy slot is replaced only when this installer made it (marker)
+# or it already matches the source exactly. Anything else may hold someone's work.
+refuse_unmanaged_copy() {
+  local target_path="$1" source_path="$2"
+  [[ -L "$target_path" || ! -e "$target_path" ]] && return 0
+  if [[ -d "$target_path" ]] && { [[ -f "$target_path/$COPY_MARKER" ]] || same_tree "$target_path" "$source_path"; }; then
+    return 0
+  fi
+  echo "ERROR: refusing to replace real path: $target_path" >&2
+  echo "       It was not installed by this installer and differs from $source_path." >&2
+  echo "       Move it aside, then rerun the installer." >&2
+  exit 3
+}
+
 if [[ $ENTRY_ONLY -eq 1 ]]; then
   if [[ ! -L "$ENTRY_TARGET" && -e "$ENTRY_TARGET" ]]; then
     echo "ERROR: refusing to replace real path: $ENTRY_TARGET" >&2
@@ -223,6 +255,11 @@ for target_root in "${TARGET_ROOTS[@]}"; do
   for skill in "${SKILLS[@]}"; do
     target_path="$target_root/$skill"
     refuse_checkout_owned_slot "$target_path" "$skill"
+    if is_copy_slot "$target_path"; then
+      refuse_unmanaged_copy "$target_path" "$SOURCE_ROOT/$skill"
+      refuse_moving_live_link "$target_path" "$SOURCE_ROOT/$skill"
+      continue
+    fi
     if [[ ! -L "$target_path" && -e "$target_path" ]]; then
       echo "ERROR: refusing to replace real path: $target_path" >&2
       exit 3
@@ -243,7 +280,40 @@ changed_paths=()
 previous_targets=()
 previous_states=()
 created_roots=()
+copy_backups=()
+copy_stage=""
 committed=0
+
+install_copy() {
+  local target_path="$1" source_path="$2" commit saved
+  if [[ ! -L "$target_path" && -f "$target_path/$COPY_MARKER" ]] && same_tree "$target_path" "$source_path"; then
+    echo "CURRENT $target_path"
+    return 0
+  fi
+  echo "COPY    $target_path <- $source_path"
+  [[ $DRY_RUN -eq 1 ]] && return 0
+  copy_stage="$target_path.installing.$$"
+  rm -rf -- "$copy_stage"
+  mkdir -p -- "$copy_stage"
+  cp -R -- "$source_path/." "$copy_stage/"
+  find "$copy_stage" -type d \( -name __pycache__ -o -name .pytest_cache \) -prune -exec rm -rf {} +
+  commit="$(git -C "$source_path" rev-parse HEAD 2>/dev/null || echo unknown)"
+  printf 'source=%s\ncommit=%s\n' "$source_path" "$commit" >"$copy_stage/$COPY_MARKER"
+  if [[ -e "$target_path" || -L "$target_path" ]]; then
+    saved="$target_path.previous.$$"
+    mv -- "$target_path" "$saved"
+    changed_paths+=("$target_path")
+    previous_targets+=("$saved")
+    previous_states+=(copy-saved)
+    copy_backups+=("$saved")
+  else
+    changed_paths+=("$target_path")
+    previous_targets+=("")
+    previous_states+=(copy-missing)
+  fi
+  mv -- "$copy_stage" "$target_path"
+  copy_stage=""
+}
 rollback() {
   local status=$?
   [[ "$committed" == 1 || "$DRY_RUN" == 1 ]] && return "$status"
@@ -253,12 +323,18 @@ rollback() {
     target="${changed_paths[index]}"
     previous="${previous_targets[index]}"
     state="${previous_states[index]}"
-    if [[ "$state" == missing ]]; then
+    if [[ "$state" == copy-missing ]]; then
+      rm -rf -- "$target"
+    elif [[ "$state" == copy-saved ]]; then
+      rm -rf -- "$target"
+      mv -- "$previous" "$target"
+    elif [[ "$state" == missing ]]; then
       rm -f -- "$target"
     else
       ln -sfn -- "$previous" "$target"
     fi
   done
+  [[ -n "$copy_stage" ]] && rm -rf -- "$copy_stage"
   for ((index=${#created_roots[@]}-1; index>=0; index--)); do
     rmdir -- "${created_roots[index]}" 2>/dev/null || true
   done
@@ -284,6 +360,10 @@ for target_root in "${TARGET_ROOTS[@]}"; do
   for skill in "${SKILLS[@]}"; do
     source_path="$SOURCE_ROOT/$skill"
     target_path="$target_root/$skill"
+    if is_copy_slot "$target_path"; then
+      install_copy "$target_path" "$source_path"
+      continue
+    fi
     if [[ -L "$target_path" ]]; then
       if [[ "$(readlink "$target_path")" == "$source_path" ]]; then
         echo "CURRENT $target_path"
@@ -332,4 +412,5 @@ fi
 
 committed=1
 trap - ERR INT TERM
+for saved in "${copy_backups[@]+"${copy_backups[@]}"}"; do rm -rf -- "$saved"; done
 echo "Senior Harness control stack is aligned across Codex, Claude, and Agents skill discovery."

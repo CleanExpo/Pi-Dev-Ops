@@ -68,3 +68,16 @@ def test_positive_control_copy_without_any_checkout_cannot_import_app(tmp_path: 
     home.mkdir()
     result = _run(_copied_skill(tmp_path), home, {"PYTHONPATH": ""})
     assert "APP_MISSING" in result.stdout
+
+
+def test_installed_copy_finds_app_through_the_source_in_its_marker(tmp_path: Path) -> None:
+    # RA-9087: the installer marks Claude's copy with its source checkout, which may be the
+    # live checkout on another drive rather than ~/Pi-Dev-Ops.
+    runner = _copied_skill(tmp_path)
+    skill = runner.parent.parent
+    source = REPO_ROOT / "skills" / "senior-harness"
+    (skill / ".pi-dev-ops-installed-copy").write_text(f"source={source}\ncommit=x\n", encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    result = _run(runner, home, {"PYTHONPATH": ""})
+    assert "APP_FOUND" in result.stdout
