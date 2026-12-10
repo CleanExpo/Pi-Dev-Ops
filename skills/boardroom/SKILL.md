@@ -27,11 +27,18 @@ See ADR 007 (`adrs/007-machine-ship-gate.md`) for machine ship integration.
 
 Returns `answer`, `panel` (verbatim per model), `min_pairwise_similarity`, `escalated`, `decision`, `confidence`.
 
-## Default panel (OpenRouter)
+## Default panel (subscription accounts only)
 
-- Panellists: `deepseek/deepseek-v4-flash`, `anthropic/claude-sonnet-5`
-- Synthesiser: `anthropic/claude-sonnet-5`
-- Escalation (Jaccard &lt; 0.35): `anthropic/claude-opus-5`
+Every seat runs on a logged-in subscription account, never an API key (CLAUDE.md
+"Subscription accounts only"; UNI-3835, 10/12/2026).
+
+- Panellists: Claude Sonnet through the `claude` CLI (Claude Max login) and GPT through the
+  `codex` CLI (ChatGPT Pro login), so the panel spans two vendors
+- Synthesiser: Claude Sonnet through the `claude` CLI
+- Escalation (Jaccard &lt; 0.35): Claude Opus through the `claude` CLI
+
+If the programmatic API above is configured with an API-key gateway or model slugs, do not
+run it: run the panel through the two CLIs instead and report the configuration as a defect.
 
 ## Hard rules
 

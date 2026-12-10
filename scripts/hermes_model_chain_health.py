@@ -3,8 +3,10 @@
 
 Why this exists
 ---------------
-As of 2026-08-20 every profile's PRIMARY is an OpenRouter `:free` model. Free
-tiers in this estate are demonstrably volatile: on 2026-08-19, `z-ai/glm-5.2:free`
+UNI-3841 (10/12/2026): model calls are now closed. Every chain entry is reported
+NOT PROBED (UNKNOWN), so each profile reads UNVERIFIED; the multiplex check below
+still runs and still fails the run. History: as of 2026-08-20 every profile's
+PRIMARY was a free model behind an API-key gateway. Free tiers were volatile: on 2026-08-19, `z-ai/glm-5.2:free`
 returned HTTP 429 on 3/3 attempts and `qwen/qwen3-next-80b-a3b-instruct:free`
 returned 404 because its free tier had been withdrawn entirely. A model that
 disappears does not announce itself — the gateway starts fine and fails per turn,
@@ -35,7 +37,8 @@ Exit codes
   1  at least one profile is DOWN or DEGRADED, OR the run exceeded RUN_BUDGET_S
      (an incomplete run is a fault: entries were never attempted, so a clean
      exit would be a timeout dressed as a pass)
-  2  could not run — no API key, or a profile config that cannot be read/parsed
+  2  could not run — a profile config cannot be read/parsed, or --inject-broken
+     (the self-test needs a model call, which is closed)
 
 Also checks gateway profile multiplexing. A config migration silently disabled it
 on 2026-08-20, unloading four of five Telegram bots with no error logged — see
@@ -63,14 +66,10 @@ import argparse
 import glob
 import json
 import os
-import re
 import sys
 import time
-import urllib.error
-import urllib.request
 
 HERMES = os.path.expanduser("~/.hermes")
-OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
 
 # Per-probe timeout. Measured latencies for these models are 0.3-2.0s, so 30s is
 # already ~15x headroom; the previous 90s bought nothing. It matters because the
@@ -81,17 +80,6 @@ PROBE_TIMEOUT_S = 30
 # reported as unprobed rather than the run hanging indefinitely — launchd has no
 # way to know the difference between "slow" and "wedged".
 RUN_BUDGET_S = 300
-
-
-def read_key() -> str | None:
-    try:
-        for line in open(os.path.join(HERMES, ".env"), errors="ignore"):
-            m = re.match(r'\s*OPENROUTER_API_KEY\s*=\s*["\']?([^"\'\s]+)', line)
-            if m:
-                return m.group(1)
-    except OSError:
-        pass
-    return None
 
 
 class ConfigError(RuntimeError):
@@ -126,53 +114,15 @@ def profiles() -> dict[str, list[tuple[str, str]]]:
     return out
 
 
-def probe(provider: str, model: str, key: str) -> tuple[bool | None, str]:
-    """Return (ok, detail). ok is True/False, or None when the entry cannot be probed."""
-    if provider != "openrouter":
-        # Not probeable over HTTP. `hermes proxy providers` offers only nous and xai,
-        # so openai-codex (a ChatGPT OAuth subscription) genuinely cannot be called
-        # from here. Report UNKNOWN, never OK — an unprobed entry must not be able to
-        # make a profile look verified.
-        return None, "UNPROBEABLE (no HTTP endpoint; hermes proxy supports only nous/xai)"
-    body = {
-        "model": model,
-        "max_tokens": 20,
-        "reasoning": {"enabled": False},
-        "messages": [{"role": "user", "content": "Reply with the single word OK."}],
-    }
-    req = urllib.request.Request(
-        OPENROUTER,
-        data=json.dumps(body).encode(),
-        method="POST",
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-    )
-    t0 = time.time()
-    try:
-        d = json.loads(urllib.request.urlopen(req, timeout=PROBE_TIMEOUT_S).read())
-    except urllib.error.HTTPError as exc:
-        return False, f"HTTP {exc.code} {exc.read()[:120].decode(errors='ignore')}"
-    except Exception as exc:  # noqa: BLE001
-        return False, f"{type(exc).__name__}: {exc}"
-    dt = time.time() - t0
-    if "error" in d:
-        return False, str(d["error"])[:140]
-    msg = (d.get("choices") or [{}])[0].get("message") or {}
-    text = (msg.get("content") or msg.get("reasoning") or "").strip()
-    if not text:
-        return False, "empty response"
-    # "Non-empty" is a weak liveness test: a refusal, a content-filter notice, or
-    # an error rendered as prose would all pass it while the model cannot actually
-    # serve a turn. Check the model did what it was asked.
-    #
-    # Substring, not equality: instruction-tuned models add punctuation, quotes or
-    # markdown ("OK.", "**OK**"), and a monitor that false-alarms on a full stop
-    # gets ignored, which is worse than one that is slightly lenient. The actual
-    # reply is echoed on failure so a false alarm is diagnosable at a glance.
-    if "ok" not in text.lower():
-        return False, f"answered but did not comply: {text[:60]!r}"
-    cost = (d.get("usage") or {}).get("cost", 0.0)
-    return True, f"{dt:.1f}s ${cost:.6f}"
+def probe(provider: str, model: str) -> tuple[bool | None, str]:
+    """Return (ok, detail). ok is None for every entry this script may not call.
 
+    UNI-3841 (10/12/2026): subscription accounts only. This probe used to call each
+    model through an API-key gateway, which the founder rule closes outside code
+    review and CARSI research. No chain entry is called any more, so every entry is
+    reported UNKNOWN, never OK. Moving Hermes off that gateway is UNI-3842.
+    """
+    return None, "NOT PROBED (model-gateway calls are closed: subscription-only rule, UNI-3841)"
 
 
 def multiplex_finding() -> tuple[str, str] | None:
@@ -233,22 +183,22 @@ def main() -> int:
                     help="self-test: assert the check reports a dead model")
     args = ap.parse_args()
 
-    key = read_key()
-    if not key:
-        print("FATAL: no OPENROUTER_API_KEY in ~/.hermes/.env", file=sys.stderr)
+    if args.inject_broken:
+        # The model half of the self-test needed a live gateway call to prove a dead
+        # model is flagged. That call is closed, so the self-test cannot run. Say so
+        # and exit 2 rather than report a pass it did not earn.
+        print("SELF-TEST UNAVAILABLE: no chain entry can be probed without a model "
+              "gateway call (closed under UNI-3841). Nothing was proven.")
         return 2
 
     try:
         chains = profiles()
-        mux = None if args.inject_broken else multiplex_finding()
+        mux = multiplex_finding()
     except ConfigError as exc:
         # Exit 2, never 0. A config we cannot read is an unknown we must not
         # dress up as a clean run — launchd would record success.
         print(f"FATAL: unreadable profile config — {exc}", file=sys.stderr)
         return 2
-    if args.inject_broken:
-        chains = {"__selftest__": [("openrouter", "definitely/not-a-real-model-xyz")]}
-
     report: dict[str, dict] = {}
     failed_profiles = []
     unverified_profiles = []
@@ -264,7 +214,7 @@ def main() -> int:
                 budget_exceeded = True
                 ok, detail = None, f"NOT PROBED (run exceeded {RUN_BUDGET_S}s budget)"
             else:
-                ok, detail = probe(provider, model, key)
+                ok, detail = probe(provider, model)
             if ok is None:
                 all_probed = False
             else:
@@ -312,11 +262,6 @@ def main() -> int:
                   "marked NOT PROBED were never attempted. Treat this as a fault, not a pass.")
         if not failed_profiles and not unverified_profiles and not budget_exceeded:
             print("\nEvery profile has at least one model proven to answer.")
-
-    if args.inject_broken:
-        ok = bool(failed_profiles)
-        print(f"\nSELF-TEST: {'PASSED — the check detects a dead model' if ok else 'FAILED — a dead model was not flagged'}")
-        return 0 if ok else 1
 
     # An incomplete run is a fault. Without this, a systematically hung provider
     # would blow the budget, mark everything NOT PROBED -> UNVERIFIED, and exit 0 —

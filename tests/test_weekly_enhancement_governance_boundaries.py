@@ -19,7 +19,7 @@ SCRIPT = REPO_ROOT / "scripts" / "weekly_enhancement_loop.py"
 
 @pytest.fixture
 def loop(monkeypatch):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "FAKE_PROVIDER_CREDENTIAL_FOR_TEST")
+    monkeypatch.setenv("MODEL_PROVIDER_API_KEY", "FAKE_PROVIDER_CREDENTIAL_FOR_TEST")
     monkeypatch.setenv("GH_ENHANCE_PAT", "FAKE_GITHUB_CREDENTIAL_FOR_TEST")
     name = "weekly_enhancement_loop_governance_under_test"
     spec = importlib.util.spec_from_file_location(name, SCRIPT)
@@ -201,7 +201,7 @@ def test_mismatched_github_pr_readback_is_never_classified_pr_opened(loop, monke
 
 
 def test_main_treats_pr_opened_without_verified_pr_as_failure(loop, monkeypatch, tmp_path):
-    monkeypatch.setattr(loop, "_openrouter_key", lambda: "FAKE")
+    monkeypatch.setattr(loop, "_model_transport", lambda _payload, _timeout: {})
     monkeypatch.setattr(loop, "LOG_DIR", tmp_path / "logs")
     monkeypatch.setattr(loop, "load_repos", lambda: ["CleanExpo/Pi-Dev-Ops"])
     monkeypatch.setattr(

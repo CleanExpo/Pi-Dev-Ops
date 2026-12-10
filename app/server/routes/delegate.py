@@ -98,10 +98,9 @@ async def delegate_task(
 
     # Paid adapters are admitted only after the transport policy check above.
     anthropic_key = config.ANTHROPIC_API_KEY or os.environ.get("ANTHROPIC_API_KEY", "")
-    openrouter_key = os.environ.get("OPENROUTER_API_KEY", "")
 
-    if not anthropic_key and not openrouter_key:
-        raise HTTPException(503, "No LLM API key configured (ANTHROPIC_API_KEY or OPENROUTER_API_KEY)")
+    if not anthropic_key:
+        raise HTTPException(503, "No LLM API key configured (ANTHROPIC_API_KEY)")
 
     prompt = (
         f"[RA-1631 Delegation · job={job_id} · agent={agent_name} · chat={body.chat_id}]\n\n"
@@ -137,27 +136,7 @@ async def delegate_task(
             cost = (getattr(usage, "input_tokens", 0) * 3 +
                     getattr(usage, "output_tokens", 0) * 15) / 1_000_000
             return text, cost
-        else:
-            # OpenRouter fallback — available on Railway via OPENROUTER_API_KEY
-            import httpx  # noqa: PLC0415
-            from app.server.model_registry import OPENROUTER_SONNET
-
-            model = OPENROUTER_SONNET
-            resp = httpx.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers={"Authorization": f"Bearer {openrouter_key}",
-                         "Content-Type": "application/json"},
-                json={"model": model, "max_tokens": 2048,
-                      "messages": [{"role": "user", "content": prompt}]},
-                timeout=55.0,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            text = data["choices"][0]["message"]["content"]
-            usage = data.get("usage", {})
-            cost = (usage.get("prompt_tokens", 0) * 3 +
-                    usage.get("completion_tokens", 0) * 15) / 1_000_000
-            return text, cost
+        raise RuntimeError("delegate: no subscription transport")
 
     try:
         text, cost_usd = await asyncio.wait_for(

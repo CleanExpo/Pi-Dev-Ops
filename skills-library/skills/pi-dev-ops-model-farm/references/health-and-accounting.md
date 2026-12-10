@@ -22,7 +22,7 @@ cronjob(action="create", schedule="60s", prompt="Read ~/.hermes/.farm/metrics.js
 |-----------|--------|
 | Worker timeout (30s no response) | Retry once, then fallback route |
 | 3 consecutive timeouts | Mark worker DOWN, alert, retry on next worker |
-| All Claude workers DOWN | Route to OpenRouter paid fallback |
+| All Claude workers DOWN | Route to a Codex worker if the task allows it; otherwise queue for next session + handoff. Never an API-key lane (CLAUDE.md, "Subscription accounts only") |
 | All workers DOWN | Queue for next session + handoff |
 
 ### 6. Cost Accounting
@@ -38,7 +38,6 @@ Since Claude Max and Codex are flat-rate, emit usage telemetry for visibility:
   "tasks_dispatched": 47,
   "tasks_failed": 2,
   "total_tokens_consumed": {"claude": 120000, "codex": 45000},
-  "openrouter_tokens_aved": 165000,
   "est_savings_aud": 35.00
 }
 ```

@@ -29,7 +29,6 @@ APP_ENV = ROOT / "app" / ".env.local"
 SYNC_KEYS = (
     "LINEAR_API_KEY",
     "GITHUB_TOKEN",
-    "OPENROUTER_API_KEY",
     "ANTHROPIC_API_KEY",
 )
 

@@ -21,7 +21,7 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "weekly-enhancement-loop.yml"
 @pytest.fixture
 def loop(monkeypatch):
     """Load a fresh runner module with only fake credentials in its environment."""
-    monkeypatch.setenv("OPENROUTER_API_KEY", "FAKE_PROVIDER_CREDENTIAL_FOR_TEST")
+    monkeypatch.setenv("MODEL_PROVIDER_API_KEY", "FAKE_PROVIDER_CREDENTIAL_FOR_TEST")
     monkeypatch.setenv("GH_ENHANCE_PAT", "FAKE_GITHUB_CREDENTIAL_FOR_TEST")
     name = "weekly_enhancement_loop_security_under_test"
     spec = importlib.util.spec_from_file_location(name, SCRIPT)
@@ -49,7 +49,7 @@ def test_model_shell_subprocess_receives_a_scrubbed_environment(loop, monkeypatc
 
     child_env = captured.get("env")
     assert child_env is not None, "model-controlled subprocess must not inherit the runner environment"
-    assert "OPENROUTER_API_KEY" not in child_env
+    assert "MODEL_PROVIDER_API_KEY" not in child_env
     assert "GH_ENHANCE_PAT" not in child_env
 
 
@@ -95,13 +95,13 @@ def test_github_subprocess_does_not_receive_provider_or_unrelated_secrets(loop, 
 
     child_env = captured["env"]
     assert child_env.get("GH_TOKEN") == "FAKE_GITHUB_CREDENTIAL_FOR_TEST"
-    assert "OPENROUTER_API_KEY" not in child_env
+    assert "MODEL_PROVIDER_API_KEY" not in child_env
     assert "UNRELATED_PRIVATE_VALUE" not in child_env
 
 
 def test_cli_rejects_repository_outside_registry_allowlist(loop, monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(loop, "_openrouter_key", lambda: "FAKE")
+    monkeypatch.setattr(loop, "_model_transport", lambda _payload, _timeout: {})
     monkeypatch.setattr(loop, "LOG_DIR", tmp_path / "logs")
     monkeypatch.setattr(loop, "load_repos", lambda: ["CleanExpo/Pi-Dev-Ops"])
     monkeypatch.setattr(
@@ -123,7 +123,7 @@ def test_cli_rejects_repository_outside_registry_allowlist(loop, monkeypatch, tm
 )
 def test_cli_rejects_unsafe_repository_syntax(loop, monkeypatch, tmp_path, unsafe_repo):
     calls = []
-    monkeypatch.setattr(loop, "_openrouter_key", lambda: "FAKE")
+    monkeypatch.setattr(loop, "_model_transport", lambda _payload, _timeout: {})
     monkeypatch.setattr(loop, "LOG_DIR", tmp_path / "logs")
     monkeypatch.setattr(loop, "load_repos", lambda: ["CleanExpo/Pi-Dev-Ops"])
     monkeypatch.setattr(
@@ -161,11 +161,11 @@ def test_provider_request_is_reserved_before_spend_can_overshoot(loop, monkeypat
     calls = []
     monkeypatch.setattr(loop, "MAX_COST_USD", 1.0)
 
-    def fake_post(payload, key, timeout):
+    def fake_post(payload, timeout):
         calls.append(payload)
         return {"content": [], "stop_reason": "end_turn", "usage": {"cost": 0.02}}
 
-    monkeypatch.setattr(loop, "_post", fake_post)
+    monkeypatch.setattr(loop, "_model_transport", fake_post)
     with pytest.raises(loop.CostCeilingHit):
         loop.run_phase("monitor", "fake/model", "scan", tmp_path, 1, {"usd": 0.99})
 
@@ -175,8 +175,8 @@ def test_provider_request_is_reserved_before_spend_can_overshoot(loop, monkeypat
 def test_missing_authoritative_usage_cost_fails_closed(loop, monkeypatch, tmp_path):
     monkeypatch.setattr(
         loop,
-        "_post",
-        lambda payload, key, timeout: {"content": [], "stop_reason": "end_turn", "usage": {}},
+        "_model_transport",
+        lambda payload, timeout: {"content": [], "stop_reason": "end_turn", "usage": {}},
     )
 
     with pytest.raises(loop.CostCeilingHit, match="usage cost"):
@@ -186,11 +186,11 @@ def test_missing_authoritative_usage_cost_fails_closed(loop, monkeypatch, tmp_pa
 def test_monitor_role_has_a_bounded_token_ceiling(loop, monkeypatch, tmp_path):
     payloads = []
 
-    def fake_post(payload, key, timeout):
+    def fake_post(payload, timeout):
         payloads.append(payload)
         return {"content": [], "stop_reason": "end_turn", "usage": {"cost": 0.001}}
 
-    monkeypatch.setattr(loop, "_post", fake_post)
+    monkeypatch.setattr(loop, "_model_transport", fake_post)
     loop.run_phase("monitor", "fake/model", "scan", tmp_path, 1, {"usd": 0.0})
 
     assert payloads[0]["max_tokens"] <= 2_000
@@ -200,7 +200,7 @@ def test_role_iteration_ceiling_aborts_instead_of_returning_partial_success(loop
     monkeypatch.setattr(loop, "MAX_PHASE_ITERS", 2)
     counter = {"calls": 0}
 
-    def fake_post(payload, key, timeout):
+    def fake_post(payload, timeout):
         counter["calls"] += 1
         return {
             "content": [{"type": "tool_use", "id": f"tool-{counter['calls']}", "name": "list_dir", "input": {}}],
@@ -208,7 +208,7 @@ def test_role_iteration_ceiling_aborts_instead_of_returning_partial_success(loop
             "usage": {"cost": 0.001},
         }
 
-    monkeypatch.setattr(loop, "_post", fake_post)
+    monkeypatch.setattr(loop, "_model_transport", fake_post)
     monkeypatch.setattr(loop, "_exec_tool", lambda name, args, cwd: "fake tool result")
 
     with pytest.raises(loop.CostCeilingHit, match="iteration"):

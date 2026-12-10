@@ -18,22 +18,23 @@ Input: JSONL, one case per line:
 Output: JSONL verdicts (one per case) for scripts/scoreboard.py.
 
 Judge must be a different vendor from both contestants. Estate work is usually built by
-Claude, so the default is a non-Anthropic model through OpenRouter:
-  --provider openrouter (default; needs OPENROUTER_API_KEY; pip install openai)
-  --provider openai     (needs OPENAI_API_KEY;   pip install openai)
-  --provider anthropic  (needs ANTHROPIC_API_KEY; pip install anthropic) only when no contestant is Claude
+Claude, so the default is GPT through the Codex CLI on the ChatGPT Pro subscription login
+(no API key; UNI-3835, 10/12/2026):
+  --provider codex      (default; needs a logged-in `codex` CLI; --model is optional)
+  --provider openai     (needs OPENAI_API_KEY;   pip install openai) not for estate use
+  --provider anthropic  (needs ANTHROPIC_API_KEY; pip install anthropic) not for estate use
   --provider mock       fixed verdicts for testing the pipeline; never evidence
-Keys are read from the environment, then from ~/.hermes/.env (values are never printed).
+The two API-key providers exist for use outside the estate. Estate runs use codex only
+(CLAUDE.md "Subscription accounts only"). Keys are read from the environment, then from
+~/.hermes/.env (values are never printed).
 
 Example:
-  python prove_judge.py cases.jsonl --out verdicts.jsonl --model <openrouter-model-id>
+  python prove_judge.py cases.jsonl --out verdicts.jsonl
 
 Adapted from prove-it-better scripts/judge.py (MIT, Hamish Davison).
 """
-import argparse, concurrent.futures as cf, json, os, sys
+import argparse, concurrent.futures as cf, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
-
-OPENROUTER_URL = "https://openrouter.ai/api/v1"
 
 
 def key(name):
@@ -103,6 +104,8 @@ def call_judge(args, case, a, b, a_check, b_check):
     if args.provider == "mock":  # pipeline test only: A wins every criterion
         return validate({"criteria": {k: {"winner": "A", "reason": "mock"} for k in keys}, "overall": "A",
                          "overall_reason": "mock", "defects_A": [], "defects_B": ["mock defect"]}, keys)
+    if args.provider == "codex":
+        return validate(codex_verdict(args, schema, user), keys)
     if args.provider == "anthropic":
         import anthropic
         client = anthropic.Anthropic(api_key=key("ANTHROPIC_API_KEY"))
@@ -119,10 +122,7 @@ def call_judge(args, case, a, b, a_check, b_check):
             raise RuntimeError(f"judge returned no verdict (stop_reason={r.stop_reason})")
         return validate(json.loads(text), keys)
     import openai
-    if args.provider == "openrouter":
-        client = openai.OpenAI(base_url=OPENROUTER_URL, api_key=key("OPENROUTER_API_KEY"))
-    else:
-        client = openai.OpenAI(api_key=key("OPENAI_API_KEY"))
+    client = openai.OpenAI(api_key=key("OPENAI_API_KEY"))
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
     try:
         r = client.chat.completions.create(
@@ -130,11 +130,32 @@ def call_judge(args, case, a, b, a_check, b_check):
             response_format={"type": "json_schema", "json_schema": {"name": "verdict", "schema": schema, "strict": True}},
         )
     except openai.BadRequestError:
-        # Some OpenRouter models do not support strict schemas; ask for the same shape as JSON.
+        # Some models do not support strict schemas; ask for the same shape as JSON.
         messages[0]["content"] += " Reply with one JSON object matching this schema: " + json.dumps(schema)
         r = client.chat.completions.create(model=args.model, messages=messages,
                                            response_format={"type": "json_object"})
     return validate(json.loads(r.choices[0].message.content), keys)
+
+
+def codex_verdict(args, schema, user):
+    """One verdict from `codex exec` on the subscription login: read-only sandbox, no session
+    saved, the reply constrained to the verdict schema. A failed run is an error, never a tie."""
+    exe = shutil.which("codex")
+    if not exe:
+        raise RuntimeError("codex CLI not found on PATH; log in with `codex login` on this machine")
+    with tempfile.TemporaryDirectory() as d:
+        schema_file, out_file = Path(d) / "schema.json", Path(d) / "verdict.json"
+        schema_file.write_text(json.dumps(schema), encoding="utf-8")
+        cmd = [exe, "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
+               "-C", d, "--output-schema", str(schema_file), "-o", str(out_file)]
+        if args.model:
+            cmd += ["-m", args.model]
+        cmd.append("-")
+        r = subprocess.run(cmd, input=SYSTEM + "\n\n" + user, capture_output=True, text=True,
+                           timeout=args.timeout)
+        if r.returncode != 0 or not out_file.is_file():
+            raise RuntimeError(f"codex exec failed (exit {r.returncode}): {r.stderr.strip()[-400:]}")
+        return json.loads(out_file.read_text(encoding="utf-8"))
 
 
 VERDICTS = ("A", "B", "tie")
@@ -204,13 +225,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cases", help="JSONL file of cases")
     ap.add_argument("--out", required=True, help="JSONL file for verdicts")
-    ap.add_argument("--provider", choices=["openrouter", "openai", "anthropic", "mock"], default="openrouter")
-    ap.add_argument("--model", help="judge model id (required except for --provider mock)")
+    ap.add_argument("--provider", choices=["codex", "openai", "anthropic", "mock"], default="codex")
+    ap.add_argument("--model", help="judge model id (required for openai and anthropic)")
+    ap.add_argument("--timeout", type=int, default=900, help="seconds per codex judging call")
     ap.add_argument("--task", help="task sentence for cases that omit it")
     ap.add_argument("--criteria", help="JSON file with a criteria list for cases that omit it")
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
-    if not args.model and args.provider != "mock":
+    if not args.model and args.provider in ("openai", "anthropic"):
         sys.exit(f"--model is required with --provider {args.provider}")
     args.criteria_list = json.load(open(args.criteria)) if args.criteria else None
     cases = [json.loads(l) for l in open(args.cases) if l.strip()]

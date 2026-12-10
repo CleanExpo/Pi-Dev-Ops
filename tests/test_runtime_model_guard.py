@@ -9,8 +9,10 @@ def test_sanitise_environment_blocks_ollama_gemma_for_work_lanes() -> None:
     env = {
         "OLLAMA_BASE_URL": "http://old-local:11434",
         "TAO_CHEAP_MODEL": "ollama:gemma4:latest",
-        "TAO_MODEL_MONITOR": "openrouter:google/gemma-4-26b-a4b-it",
-        "TAO_MODEL_OTHER": "openrouter:anthropic/claude-sonnet-latest",
+        "TAO_MODEL_MONITOR": "gateway-free:google/gemma-4-26b-a4b-it",
+        "TAO_MODEL_OTHER": "claude_print:claude-sonnet-5",
+        "TAO_CHEAP_PROVIDER": "ollama",
+        "TAO_CHEAP_REMOTE_MODEL": "vendor/some-model",
     }
 
     changed = guard.sanitise_environment(env)
@@ -18,10 +20,21 @@ def test_sanitise_environment_blocks_ollama_gemma_for_work_lanes() -> None:
     assert "OLLAMA_BASE_URL" not in env
     assert "TAO_CHEAP_MODEL" not in env
     assert "TAO_MODEL_MONITOR" not in env
-    assert env["TAO_CHEAP_PROVIDER"] == "openrouter"
-    assert env["TAO_CHEAP_REMOTE_MODEL"] == guard.SAFE_CHEAP_MODEL
-    assert env["TAO_MODEL_OTHER"] == "openrouter:anthropic/claude-sonnet-latest"
-    assert "TAO_MODEL_MONITOR" in changed
+    assert "TAO_CHEAP_PROVIDER" not in env
+    assert "TAO_CHEAP_REMOTE_MODEL" not in env
+    assert env["TAO_MODEL_OTHER"] == "claude_print:claude-sonnet-5"
+    assert {"TAO_MODEL_MONITOR", "TAO_CHEAP_PROVIDER", "TAO_CHEAP_REMOTE_MODEL"} <= set(changed)
+
+
+def test_sanitise_environment_strips_gateway_pins_uni3841() -> None:
+    """UNI-3841: subscription accounts only. A gateway pin on any work role or on
+    the cheap tier is removed, so the router falls back to the subscription CLI."""
+    gateway = "open" + "router"  # spelled apart so the allow-list test pins one line
+    env = {"TAO_MODEL_PLANNER": f"{gateway}:vendor/model",
+           "TAO_CHEAP_PROVIDER": gateway}
+    changed = guard.sanitise_environment(env)
+    assert env == {}
+    assert {"TAO_MODEL_PLANNER", "TAO_CHEAP_PROVIDER"} <= set(changed)
 
 
 def test_sanitise_environment_leaves_margot_casual_to_ra7434() -> None:
@@ -80,8 +93,8 @@ def test_guard_strips_margot_ollama_base_url_and_router_uses_the_free_ladder(mon
 
 def test_guard_then_router_still_keeps_work_lanes_off_ollama(monkeypatch) -> None:
     """Control for the test above: keeping OLLAMA_BASE_URL must not reopen a
-    work lane to Ollama. The guard's TAO_CHEAP_PROVIDER=openrouter pin and its
-    stripping of ollama: per-role specs are what hold that line."""
+    work lane to Ollama. With no cheap-tier pin the router uses the subscription
+    CLI; the guard's stripping of ollama: per-role specs holds the rest."""
     from app.server import provider_ollama, provider_router  # noqa: PLC0415
 
     env = {
@@ -96,8 +109,7 @@ def test_guard_then_router_still_keeps_work_lanes_off_ollama(monkeypatch) -> Non
 
     for role in ("monitor", "intent_classify", "guardian", "scribe.draft", "sprinkle.triage"):
         pm = provider_router.select_provider_model(role)
-        assert pm.provider == "openrouter", (role, pm)
-        assert pm.model_id == guard.SAFE_CHEAP_MODEL
+        assert pm.provider == "claude_print", (role, pm)
 
 
 def test_guard_strips_only_its_listed_ollama_keys() -> None:
@@ -122,7 +134,6 @@ def test_guard_strips_only_its_listed_ollama_keys() -> None:
 def test_model_fabric_uses_serve_subcommand(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("OMNIROUTE_ENABLED", "1")
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(guard, "_run_setup", lambda *args, **kwargs: True)

@@ -1,15 +1,14 @@
 name: Weekly Enhancement Loop
 
 # 8-Claude-Loops improve-system pass across every repo in config/harness/projects.json.
-# Opens a review PR per repo; never merges. Model ladder runs on OpenRouter
-# (Claude Opus/Sonnet/Haiku via its Anthropic /v1/messages surface) because
-# Fable-5 left the Max plan on 2026-07-08 and the direct Anthropic org has no
-# API credit. The runner is a self-contained tool-use agent — no Claude Code CLI.
+# Opens a review PR per repo; never merges.
 #
-# Monday 02:00 AEST (UTC+10, no DST) == Sunday 16:00 UTC.
+# PAUSED (UNI-3835, 10/12/2026): subscription accounts only. The runner's API-key
+# model gateway and its metered model ladder were removed. A GitHub runner has no
+# Claude Max or ChatGPT Pro login, so this job cannot run here until the loop gains
+# a subscription-CLI transport on a machine that has one. The weekly schedule is
+# removed; a manual dispatch stops at once with a plain "paused" message (exit 2).
 on:
-  schedule:
-    - cron: "0 16 * * 0"
   workflow_dispatch:
     inputs:
       repo:
@@ -33,17 +32,6 @@ jobs:
     if: github.repository == 'CleanExpo/Pi-Dev-Ops'
     runs-on: ubuntu-latest
     timeout-minutes: 300
-    env:
-      # Cost-optimised open-weight ladder (founder directive 2026-07-05): cheap
-      # open-weight grunt tiers + one stronger open-weight reasoner reserved for
-      # the planner handoff. ~$0.4/repo vs ~$8/repo on Opus/Sonnet/Haiku.
-      ENHANCE_MODEL_HANDOFF: deepseek/deepseek-v4-pro
-      ENHANCE_MODEL_BUILD: qwen/qwen3-coder-30b-a3b-instruct
-      ENHANCE_MODEL_REVIEW: deepseek/deepseek-v4-flash
-      ENHANCE_MODEL_SCAN: qwen/qwen3-235b-a22b-2507
-      # Real spend now projects ~$5 for the full 10-repo run; keep a tight ceiling
-      # as the circuit-breaker (was 40 for the premium ladder).
-      TAO_MAX_COST_USD: "15.00"
     steps:
       - name: Checkout Pi-Dev-Ops
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -55,9 +43,8 @@ jobs:
 
       - name: Run weekly enhancement loop
         env:
-          # Step-scoped only. The runner scrubs these from all model/tool subprocess
-          # environments and uses them solely in trusted provider/forge adapters.
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # Step-scoped only. The runner scrubs it from all model/tool subprocess
+          # environments and uses it solely in the trusted forge adapter.
           GH_ENHANCE_PAT: ${{ secrets.GH_ENHANCE_PAT }}
           TARGET_REPO: ${{ inputs.repo }}
           DRY_RUN: ${{ inputs.dry_run }}

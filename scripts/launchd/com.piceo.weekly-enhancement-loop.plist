@@ -11,18 +11,12 @@
       .github/workflows/weekly-enhancement-loop.yml — prefer that. This plist
       only fires if the Mac is awake at the scheduled time.
 
-      Runs Mondays at 02:00 local (AEST). Cost-optimised open-weight ladder
-      (Qwen/DeepSeek) via OpenRouter — Fable-5 left the Max plan 2026-07-08 and
-      the direct Anthropic org has no API credit, so OPENROUTER_API_KEY funds the
-      ladder (founder directive 2026-07-05, ~$5/full run). Secrets load from
-      ~/.config/piceo/enhancement.env:
-
-        mkdir -p ~/.config/piceo
-        cat > ~/.config/piceo/enhancement.env <<'EOF'
-        OPENROUTER_API_KEY=sk-or-v1-...
-        GH_ENHANCE_PAT=github_pat_...
-        EOF
-        chmod 600 ~/.config/piceo/enhancement.env
+      Runs Mondays at 02:00 local (AEST). PAUSED (UNI-3841, 10/12/2026):
+      subscription accounts only. The loop's API-key model gateway was removed,
+      so a run stops at once with a plain "paused" message (exit 2) until the
+      loop gains a subscription-CLI transport. Do not put a model API key in
+      the env file. The forge credential loads from
+      ~/.config/piceo/enhancement.env (mode 600): GH_ENHANCE_PAT only.
     -->
 
     <key>ProgramArguments</key>
