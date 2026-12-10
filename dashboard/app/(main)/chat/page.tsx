@@ -5,6 +5,10 @@ import { useState, useEffect, useRef } from "react";
 import type { ChatMessage } from "@/lib/types";
 
 const SESSION_KEY = "pi-ceo-chat";
+// The reply needs a Claude subscription login on the server, which the hosted
+// dashboard does not have, and API keys are blocked by lib/model-policy.ts.
+const DISABLED_REASON =
+  "Chat is switched off: only a Claude subscription login is allowed, and this site does not have one.";
 
 export default function ChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -89,13 +93,9 @@ export default function ChatPage() {
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-3 sm:px-4 py-3 space-y-4">
-        {messages.length === 0 && (
-          <p className="font-mono text-xs sm:text-[11px] mt-6 sm:mt-8 leading-relaxed" style={{ color: "var(--text-dim)" }}>
-            Ask about the codebase. This chat does not file tickets.
-            <br />
-            e.g. &quot;Explain the authentication flow&quot;
-          </p>
-        )}
+        <p role="status" className="font-mono text-xs sm:text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          {DISABLED_REASON}
+        </p>
         {messages.map((m, i) => (
           <div key={i} className={`flex gap-2 sm:gap-3 ${m.role === "user" ? "flex-row-reverse" : ""}`}>
             <span
@@ -141,9 +141,10 @@ export default function ChatPage() {
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); }
           }}
-          placeholder="Ask the engineering team… (Enter to send, Shift+Enter for newline)"
+          disabled
+          placeholder="Chat is switched off"
           rows={2}
-          className="flex-1 font-mono text-xs sm:text-[12px] border-0 outline-none resize-none px-3 py-2"
+          className="flex-1 font-mono text-xs sm:text-[12px] border-0 outline-none resize-none px-3 py-2 disabled:opacity-50"
           style={{
             background: "var(--panel)",
             color: "var(--text)",
@@ -153,7 +154,8 @@ export default function ChatPage() {
         />
         <button
           onClick={() => void send()}
-          disabled={loading || !input.trim()}
+          disabled
+          title={DISABLED_REASON}
           className="font-mono text-xs px-4 disabled:opacity-30 transition-opacity shrink-0"
           style={{
             background: "var(--accent)",
