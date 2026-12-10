@@ -1,10 +1,11 @@
 // The one honest reader of the Pi-CEO proxy.
 //
-// The proxy never fails loudly on a GET. When the backend is unreachable,
+// Most failed GETs do not fail loudly. When the backend is unreachable,
 // `quietFallback` (app/api/pi-ceo/[...path]/route.ts) returns **HTTP 200** with
 // a placeholder body — empty arrays, zeroed counters, absent fields — and
 // stamps the real upstream status on `X-Upstream-Status`. Its success path
-// never sets that header.
+// never sets that header. The health paths are the exception: they carry the
+// same header on a non-2xx status, so the header is checked before `res.ok`.
 //
 // So `res.ok` is true when the backend is dead, and a client that checks only
 // `res.ok` renders placeholders as measurements. That is not a hypothetical:
