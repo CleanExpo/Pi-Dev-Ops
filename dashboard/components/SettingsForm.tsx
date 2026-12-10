@@ -254,7 +254,7 @@ export default function SettingsForm({ initial }: { initial: InitialSettings }) 
       <Section title="Scheduled Analysis (Cron)">
         <Field
           label="Repos to analyse weekly"
-          hint="One GitHub repo per line in owner/repo format. Analysed every Monday at 09:00 UTC."
+          hint="Weekly analysis is switched off (subscription-only policy). This list is saved but not analysed."
         >
           <textarea
             id="settings-cron-repos"
