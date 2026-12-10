@@ -13,6 +13,8 @@ export interface CheckResult {
 export interface FailedRequest {
   url: string;
   status: number;
+  // Set when the response is a proxy placeholder: the status the backend gave.
+  upstreamStatus?: string;
 }
 
 // Sign in through the real login route (app/api/auth/login/route.ts). A wrong
@@ -34,12 +36,18 @@ export async function signIn(request: APIRequestContext): Promise<void> {
 }
 
 // MC check 2: collect every same-origin response that fails, so a page that
-// looks fine while its data calls are refused cannot pass.
+// looks fine while its data calls are refused cannot pass. A failed backend
+// read can arrive as a 200 placeholder carrying the backend's failing status in
+// X-Upstream-Status. Some routes send that header with a 2xx on healthy reads,
+// so only a non-2xx value counts.
 export function collectFailures(page: Page, origin: string): FailedRequest[] {
   const failures: FailedRequest[] = [];
   page.on("response", (res: Response) => {
-    if (res.url().startsWith(origin) && res.status() >= 400) {
-      failures.push({ url: res.url(), status: res.status() });
+    if (!res.url().startsWith(origin)) return;
+    const upstreamStatus = res.headers()["x-upstream-status"];
+    const placeholder = upstreamStatus !== undefined && !upstreamStatus.startsWith("2");
+    if (res.status() >= 400 || placeholder) {
+      failures.push({ url: res.url(), status: res.status(), ...(placeholder ? { upstreamStatus } : {}) });
     }
   });
   return failures;
