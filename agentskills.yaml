@@ -1,8 +1,8 @@
 manifest_version: 1
 package:
   name: pi-ceo-skills
-  version: 2.0.9
-  generated_at: "2026-12-10T05:53:24.819066+00:00"
+  version: 2.0.10
+  generated_at: "2026-12-10T19:47:23.006365+00:00"
   source: github.com/CleanExpo/Pi-Dev-Ops
 skills:
   - id: adversarial-review
@@ -2004,7 +2004,7 @@ skills:
     owner_role: (unset)
     status: (unset)
     path: skills/senior-harness/SKILL.md
-    sha256: c351a799b9e5d0887d03a3bd2bfa80801b2e1f797e6b455b39995df881285e02
+    sha256: e1173a99020128ecdc82c6ccbcad47cf6b3c1f00a14f4a4d17b26f1c219752c6
     dependencies:
       tools: []
       skills:

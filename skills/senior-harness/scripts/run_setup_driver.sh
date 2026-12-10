@@ -5,6 +5,21 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 repo_python="$script_dir/../../../.venv/bin/python"
 python_bin=${SENIOR_HARNESS_PYTHON:-}
 
+# A UserPromptSubmit or SessionStart hook that cannot run at all (no interpreter,
+# missing import, crash) warns and lets the prompt through. PreToolUse still fails
+# closed, so a broken harness can never let an edit, push or deploy past it
+# (RA-9085). A deliberate denial from a working driver blocks on every event.
+is_advisory_hook() {
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = "--event" ]; then
+      case "${2:-}" in UserPromptSubmit|SessionStart) return 0 ;; esac
+      return 1
+    fi
+    shift
+  done
+  return 1
+}
+
 is_compatible_python() {
   [ -n "$1" ] && [ -x "$1" ] &&
     [ "$("$1" -c 'import sys; print("senior-harness-python-ok" if sys.version_info >= (3, 10) else "")' 2>/dev/null || true)" = "senior-harness-python-ok" ]
@@ -33,7 +48,37 @@ fi
 reason="Senior Harness denied execution: Python 3.10 or newer is unavailable. Set SENIOR_HARNESS_PYTHON to a compatible interpreter."
 if [ -z "$selected_python" ]; then
   printf '%s\n' "$reason" >&2
+  # Prompt-level hooks warn and let the prompt through; tool use stays blocked
+  # (RA-9085). See is_advisory_hook below.
+  if [ "${1:-}" = "hook" ] && is_advisory_hook "$@"; then
+    printf '%s\n' "Senior Harness: prompt allowed, but tool use stays blocked until this is fixed." >&2
+    exit 1
+  fi
   exit 2
+fi
+
+# The driver imports `app.server.*` from the Pi-Dev-Ops checkout. A symlinked
+# install reaches it through `cd -P` above; a plain copy (for example under
+# ~/.claude/skills or a plugin's skills-library) does not, and every hook then
+# died with ModuleNotFoundError: No module named 'app' (RA-9085). Find the
+# checkout and put it on PYTHONPATH: walk up from the real script location,
+# then SENIOR_HARNESS_REPO, then the canonical checkout, then the plugin copy.
+has_app() { [ -n "$1" ] && [ -f "$1/app/server/task_routing.py" ]; }
+app_root=
+walk=$script_dir
+while [ "$walk" != "/" ] && [ -n "$walk" ]; do
+  if has_app "$walk"; then app_root=$walk; break; fi
+  walk=$(dirname -- "$walk")
+done
+if [ -z "$app_root" ]; then
+  for root_option in "${SENIOR_HARNESS_REPO:-}" "${HOME:-}/Pi-Dev-Ops" \
+    "${HOME:-}/.claude/plugins/marketplaces/pi-dev-ops-mods"; do
+    if has_app "$root_option"; then app_root=$root_option; break; fi
+  done
+fi
+if [ -n "$app_root" ]; then
+  PYTHONPATH="$app_root${PYTHONPATH:+:$PYTHONPATH}"
+  export PYTHONPATH
 fi
 
 if [ "${1:-}" = "contract" ]; then
