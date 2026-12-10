@@ -40,6 +40,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from openrouter_allow_list import ALLOWED  # noqa: E402
 
+pytestmark = pytest.mark.library_scan
+
 ROOT = Path(__file__).resolve().parents[1]
 # The test and its data file name the gateway in paths and patterns; both are
 # reviewed with every change to the list, so they are not listed in it.

@@ -4,6 +4,9 @@ Review round 2 P1-LIBRARY-SKILL-ABSOLUTE-PATHS."""
 import re
 import subprocess
 from pathlib import Path
+import pytest
+
+pytestmark = pytest.mark.library_scan
 
 ROOT = Path(__file__).resolve().parents[1]
 COPY = ROOT / "skills-library" / "skills"

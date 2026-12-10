@@ -22,6 +22,9 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+import pytest
+
+pytestmark = pytest.mark.library_scan
 
 REPO = Path(__file__).resolve().parents[1]
 DONE_PREFIX = ".claude/done/"

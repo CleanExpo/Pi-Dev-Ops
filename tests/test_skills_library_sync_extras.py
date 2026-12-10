@@ -2,6 +2,9 @@
 import json
 
 from tests.test_skills_library_sync import _check, _resync, held_back, layout, library  # noqa: F401 (fixtures)
+import pytest
+
+pytestmark = pytest.mark.library_scan
 
 
 def test_a_shared_folder_that_is_also_a_library_skill_is_copied_and_clean(layout):  # noqa: F811 (fixture)

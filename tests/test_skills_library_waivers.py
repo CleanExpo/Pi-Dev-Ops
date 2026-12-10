@@ -3,6 +3,9 @@ let that exact text pass as a literal password anywhere. A waiver is one reviewe
 text, so the same text in any other place is flagged."""
 from scripts import sync_skills_library as sync
 from tests.test_skills_library_sync import _check, held_back, layout, library  # noqa: F401
+import pytest
+
+pytestmark = pytest.mark.library_scan
 
 
 def _flagged(lay):

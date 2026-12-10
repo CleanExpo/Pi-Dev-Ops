@@ -6,6 +6,9 @@ modules use a different vendor and are out of scope (spec section 5, Out)."""
 import re
 import subprocess
 from pathlib import Path
+import pytest
+
+pytestmark = pytest.mark.library_scan
 
 ROOT = Path(__file__).resolve().parents[1]
 ENDPOINT = re.compile(r"typesafe\.ai", re.IGNORECASE)

@@ -4,6 +4,9 @@ import os
 import subprocess
 
 from tests.test_skills_library_sync import _check, _resync, held_back, layout, library  # noqa: F401
+import pytest
+
+pytestmark = pytest.mark.library_scan
 
 
 def test_sync_keeps_the_executable_bit_and_check_notices_a_change(layout):  # noqa: F811
