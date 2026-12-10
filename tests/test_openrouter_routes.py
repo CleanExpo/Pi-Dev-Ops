@@ -45,7 +45,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # reviewed with every change to the list, so they are not listed in it.
 SELF = {"tests/test_openrouter_routes.py", "tests/openrouter_allow_list.py"}
 PATTERN = re.compile(r"open[\s_-]*router", re.I)
-USES = {"review", "carsi-research", "gated", "margot-exception", "no-route"}
+# library-mirror: a file in the pinned skills-library/ copy. It changes only by
+# scripts/sync_skills_library.py from a skills-library commit (MANIFEST.json holds its
+# sha256), so its routes are removed in skills-library (UNI-3835) and then re-synced.
+USES = {"review", "carsi-research", "gated", "margot-exception", "no-route", "library-mirror"}
 
 
 
@@ -161,10 +164,23 @@ def test_removed_routes_stay_removed(tree):
                 "app/server/routes/delegate.py",
                 "skills/boardroom/SKILL.md",
                 "skills/weekly-enhancement-loop/SKILL.md",
-                "skills/pi-dev-ops-model-farm/SKILL.md",
-                "skills-library/skills/gauntlet-loop/scripts/prove_judge.py"):
+                "skills/pi-dev-ops-model-farm/SKILL.md"):
         assert rel not in found, rel
     assert not (ROOT / "scripts" / "dspy_pov.py").exists()
+
+
+def test_library_mirror_use_is_only_for_the_pinned_copy():
+    """The library-mirror use cannot excuse a route outside skills-library/, and every
+    file it excuses is one the sync manifest pins byte for byte."""
+    import json
+
+    pinned = json.loads((ROOT / "skills-library" / "MANIFEST.json").read_text(encoding="utf-8"))
+    files = pinned.get("files") or {}
+    for rel, (use, _n, _digest, _why) in ALLOWED.items():
+        if use != "library-mirror":
+            continue
+        assert rel.startswith("skills-library/skills/"), rel
+        assert rel.removeprefix("skills-library/skills/") in files, rel
 
 
 ROLES = ("boardroom_panellist_primary", "boardroom_panellist_secondary", "boardroom_synthesis",

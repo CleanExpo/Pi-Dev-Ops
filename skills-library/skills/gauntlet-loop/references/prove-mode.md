@@ -2,7 +2,7 @@
 
 Adapted from Hamish Davison's `prove-it-better` (MIT, github.com/IncomeStreamSurfer/prove-it-better,
 commit ccb5445; licence in `../LICENSE-prove-it-better`). Estate changes: the judge defaults to a
-non-Anthropic model through the Codex CLI subscription login, shipping goes through `pr-release-gate`, and the report
+non-Anthropic model through OpenRouter, shipping goes through `pr-release-gate`, and the report
 lands on the Linear issue.
 
 ## Contents
@@ -35,7 +35,7 @@ environments (local / staging / production); which CLIs are installed and logged
 search console, Linear).
 
 Then list what the job needs and is missing. Usually that is read access to real usage data, a
-judge from a vendor other than the contestants (the Codex CLI login is the default), a safe place to
+judge key from a vendor other than the contestants (OpenRouter is the default), a safe place to
 run (dev or staging), and the guardrails: no production writes, sends, spend or merges by the
 agent; Phill approves shipping.
 
@@ -80,7 +80,7 @@ config) with a fallback to the current version on error, so both run on the same
 2. Judge pairwise and blind with `scripts/prove_judge.py`: outputs are A and B, never old/new;
    every pair is judged twice with the order swapped; a win counts only when both orders agree.
 3. The judge is never the author and never the contestants' vendor. Default:
-   `--provider codex` on the ChatGPT Pro login. If every available judge shares a vendor with a
+   `--provider openrouter` with a free model. If every available judge shares a vendor with a
    contestant, decide on hard checks only.
 4. Run the hard checks (`scripts/prove_checks.py`) and pass each result to the judge as the
    case's `current_check` / `challenger_check`.

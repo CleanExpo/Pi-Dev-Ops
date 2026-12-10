@@ -72,7 +72,7 @@ credits, and `parallel-delegate` forbids it.
 |---|---|---|
 | `VERDICT` | schema-valid report on disk | run `anchor.py` |
 | `NO_VERDICT` | empty or unparseable report | re-emit **once**, quoting the parse error. Never author the report yourself. Second failure → `UNCONVERGED` |
-| `QUOTA` | 429 / usage limit | Stop. It is the plan window — waiting is the fix, buying API credits does nothing. There is no downgrade lane: a weaker challenger is not the same evidence |
+| `QUOTA` | 429 / usage limit | Stop. It is the plan window — waiting is the fix, buying API credits does nothing. `kimi-k3` via OpenRouter only as an explicit downgrade, stamped `challenger: kimi-k3 (DEGRADED)`. A weaker challenger is not the same evidence |
 | `CLASSIFIER_KILL` | non-zero exit, no report | **Read the partial log first** and harvest any finding in it. Re-frame in the QA register, retry once. Two kills means the framing is not the problem — stop |
 | `TIMEOUT` | >900s | `UNCONVERGED` |
 

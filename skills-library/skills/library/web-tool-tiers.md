@@ -18,7 +18,7 @@ Parallel's published prices, for the comparison that justified the ruling:
 |---|---|---|
 | Search API | $0.001–$0.005 / request (10 results); $0.01 via the MPP gateway | Exa MCP, on plan |
 | Extract API | $0.001 / URL; $0.01 / URL via MPP | Exa `crawling_exa`, on plan |
-| Task API (deep research) | $0.005–$2.40 / request (`ultra8x` = $2.40) | Exa fan-out + Claude synthesis on the Max login, no per-call charge |
+| Task API (deep research) | $0.005–$2.40 / request (`ultra8x` = $2.40) | Exa fan-out + OpenRouter synthesis, ~$0.002 |
 | FindAll (list building) | $0.25–$10 fixed **plus** $0.03–$1.00 **per match** | `nexus-enrich`, per-entity Exa calls |
 
 Source: parallel.ai/pricing and docs.parallel.ai/getting-started/pricing, read 2026-08-17.
