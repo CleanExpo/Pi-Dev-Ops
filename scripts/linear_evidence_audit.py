@@ -47,17 +47,45 @@ DEFAULT_PROJECT_IDS = [
 # Projects the audit never reads, labels or comments on, whatever --project-ids says.
 # CCW CRM is a client's system and is hands-off for every agent (RA-8289).
 HANDS_OFF_PROJECT_IDS = frozenset({
-    "40c7dc3d-35ff-4e2c-ac1e-f903c1f5c856",  # CCW CRM (UNI)
+    "40c7dc3d-35ff-4e2c-ac1e-f903c1f5c856",  # CCW CRM (UNI), lower case: see canonical_id
 })
+
+
+def canonical_id(raw: str) -> str:
+    """One spelling per project id, so a case difference cannot step round the hands-off list."""
+    return raw.strip().lower()
+
+
+def is_hands_off(project_id: str) -> bool:
+    return canonical_id(project_id) in HANDS_OFF_PROJECT_IDS
 
 
 def audited_projects(raw: str) -> list[str]:
     """The project ids to audit: the given list without blanks and hands-off projects."""
-    wanted = [p.strip() for p in raw.split(",") if p.strip()]
-    skipped = [p for p in wanted if p in HANDS_OFF_PROJECT_IDS]
+    wanted = [canonical_id(p) for p in raw.split(",") if p.strip()]
+    skipped = [p for p in wanted if is_hands_off(p)]
     if skipped:
         log.warning("skipping hands-off project(s): %s", ", ".join(skipped))
-    return [p for p in wanted if p not in HANDS_OFF_PROJECT_IDS]
+    return [p for p in wanted if not is_hands_off(p)]
+
+
+def may_write(api_key: str, issue: dict, allowed: list[str]) -> bool:
+    """Re-read the issue's project now; write only when it is still in an audited project.
+
+    The list queries select by project at read time, but a write later goes by issue id, so an
+    issue moved into a hands-off project in between must not be touched. A failed read refuses.
+    """
+    try:
+        data = gql(api_key, "query($id: String!) { issue(id: $id) { project { id } } }",
+                   {"id": issue["id"]})
+        project_id = ((data.get("issue") or {}).get("project") or {}).get("id") or ""
+    except Exception as exc:  # fail closed: an unreadable project is never a licence to write
+        log.warning("not writing to %s: project read failed (%s)", issue.get("identifier"), exc)
+        return False
+    ok = bool(project_id) and not is_hands_off(project_id) and canonical_id(project_id) in allowed
+    if not ok:
+        log.warning("not writing to %s: it is not in an audited project", issue.get("identifier"))
+    return ok
 
 
 def gql(api_key: str, query: str, variables: dict | None = None) -> dict:
@@ -191,6 +219,23 @@ def flag(api_key: str, issue: dict, label_id: str) -> None:
       }""", {"input": {"issueId": issue["id"], "body": comment}})
 
 
+def write_flags(api_key: str, suspects: list[dict], stale: list[dict], days: int, allowed: list[str]) -> None:
+    label_cache: dict[str, str] = {}
+    for i in suspects:
+        if not may_write(api_key, i, allowed):
+            continue
+        team_id = i["team"]["id"]
+        if team_id not in label_cache:
+            label_cache[team_id] = ensure_label(api_key, team_id, SUSPECT_LABEL)
+        flag(api_key, i, label_cache[team_id])
+        log.info("flagged %s — %s", i["identifier"], i["title"][:70])
+    for i in stale:
+        if not may_write(api_key, i, allowed):
+            continue
+        flag_stale(api_key, i, days)
+        log.info("stale-flagged %s — %s", i["identifier"], i["title"][:70])
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     ap = argparse.ArgumentParser()
@@ -204,6 +249,10 @@ def main() -> int:
     api_key = os.environ.get("LINEAR_API_KEY", "").strip()
     if not api_key:
         log.error("LINEAR_API_KEY not set")
+        return 1
+
+    if not args.project_ids:
+        log.error("no audited projects left after removing hands-off ones; nothing was queried")
         return 1
 
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=args.hours)
@@ -224,16 +273,7 @@ def main() -> int:
             log.info("DRY-RUN would stale-flag %s (%s) — %s", i["identifier"], i["updatedAt"][:10], i["title"][:70])
         return 0
 
-    label_cache: dict[str, str] = {}
-    for i in suspects:
-        team_id = i["team"]["id"]
-        if team_id not in label_cache:
-            label_cache[team_id] = ensure_label(api_key, team_id, SUSPECT_LABEL)
-        flag(api_key, i, label_cache[team_id])
-        log.info("flagged %s — %s", i["identifier"], i["title"][:70])
-    for i in stale:
-        flag_stale(api_key, i, args.stale_days)
-        log.info("stale-flagged %s — %s", i["identifier"], i["title"][:70])
+    write_flags(api_key, suspects, stale, args.stale_days, args.project_ids)
     return 0
 
 

@@ -34,3 +34,60 @@ def test_main_never_queries_ccw_crm(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["audit", "--dry-run", "--project-ids", f"keep,{CCW_CRM}"])
     assert audit.main() == 0
     assert seen == [["keep"], ["keep"]]
+
+
+def test_upper_case_ccw_crm_id_is_dropped_too():
+    audit = load()
+    assert audit.audited_projects(f"keep,{CCW_CRM.upper()}") == ["keep"]
+
+
+def test_empty_or_all_hands_off_selection_queries_nothing(monkeypatch):
+    audit = load()
+    monkeypatch.setenv("LINEAR_API_KEY", "test-not-a-key")
+    calls: list[str] = []
+    monkeypatch.setattr(audit, "gql", lambda *a, **k: calls.append("gql") or {})
+    for flag in ("", CCW_CRM, CCW_CRM.upper()):
+        monkeypatch.setattr(sys, "argv", ["audit", "--dry-run", "--project-ids", flag])
+        assert audit.main() == 1
+    assert calls == []
+
+
+def _write_run(audit, monkeypatch, project_of_issue):
+    """Run main() for real with a fake Linear; return the mutation names that were sent."""
+    sent: list[str] = []
+    issue = {"id": "i1", "identifier": "X-1", "title": "t", "updatedAt": "2026-01-01",
+             "team": {"id": "t1"}, "labels": {"nodes": []}, "attachments": {"nodes": []},
+             "comments": {"nodes": []}}
+
+    def fake_gql(_key, query, variables=None):
+        if "issue(id:" in query:
+            if isinstance(project_of_issue, Exception):
+                raise project_of_issue
+            return {"issue": {"project": project_of_issue}}
+        if "mutation" in query:
+            sent.append(query.split("{")[1].split("(")[0].strip() if "{" in query else query)
+        return {"team": {"labels": {"nodes": [{"id": "l", "name": audit.SUSPECT_LABEL}]}}}
+
+    monkeypatch.setenv("LINEAR_API_KEY", "test-not-a-key")
+    monkeypatch.setattr(audit, "gql", fake_gql)
+    monkeypatch.setattr(audit, "recently_completed", lambda *_a: [issue])
+    monkeypatch.setattr(audit, "stale_active", lambda *_a: [issue])
+    monkeypatch.setattr(sys, "argv", ["audit", "--project-ids", "keep"])
+    assert audit.main() == 0
+    return sent
+
+
+def test_issue_moved_into_ccw_crm_after_the_query_is_not_written(monkeypatch):
+    audit = load()
+    assert _write_run(audit, monkeypatch, {"id": CCW_CRM.upper()}) == []
+
+
+def test_issue_whose_project_cannot_be_read_is_not_written(monkeypatch):
+    audit = load()
+    assert _write_run(audit, monkeypatch, RuntimeError("linear down")) == []
+    assert _write_run(audit, monkeypatch, None) == []
+
+
+def test_issue_still_in_an_audited_project_is_written(monkeypatch):
+    audit = load()
+    assert _write_run(audit, monkeypatch, {"id": "KEEP"}) != []
