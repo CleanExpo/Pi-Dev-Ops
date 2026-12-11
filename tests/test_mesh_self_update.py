@@ -180,3 +180,57 @@ def test_a_candidate_preflight_that_exits_0_without_saying_ok_is_rolled_back(tmp
     commit_preflight(origin, 0, "")
     assert su.Updater(runtime, "claude").try_update().startswith("rolled back:")
     assert git(runtime, "rev-parse", "HEAD") == old
+
+
+def _commit_lock_leaving_preflight(origin: Path) -> None:
+    """A candidate whose own preflight leaves an index.lock in the runtime, then fails."""
+    (origin / "mesh").mkdir(exist_ok=True)
+    (origin / "mesh" / "preflight.py").write_text(
+        "import pathlib, sys\n"
+        "(pathlib.Path(sys.argv[1]) / '.git' / 'index.lock').write_text('')\n"
+        "print('left a lock')\nsys.exit(1)\n")
+    git(origin, "add", "-A")
+    git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "lock")
+
+
+def test_a_leftover_index_lock_is_not_stuck_when_head_never_moved(tmp_path):
+    """RA-9095: a 0-byte index.lock failed the forward checkout, the rollback failed the
+    same way, and the runner wrote STUCK for 17 days though HEAD had never moved. The
+    reason named no lock, so nobody knew what to clear."""
+    origin, runtime, old = origin_and_runtime(tmp_path)
+    commit_preflight(origin, 0, "ok")
+    lock = runtime / ".git" / "index.lock"
+    lock.write_text("")
+    outcome = su.Updater(runtime, "claude").try_update()
+    assert outcome.startswith("update failed: checkout"), outcome
+    assert str(lock.name) in outcome and "age" in outcome, outcome
+    assert git(runtime, "rev-parse", "HEAD") == old
+    assert lock.exists()  # named, never removed
+
+
+def test_a_rollback_blocked_by_a_lock_is_stuck_and_names_the_lock(tmp_path):
+    origin, runtime, old = origin_and_runtime(tmp_path)
+    _commit_lock_leaving_preflight(origin)
+    outcome = su.Updater(runtime, "claude").try_update()
+    assert outcome.startswith("stuck:"), outcome
+    assert "index.lock" in outcome and "age" in outcome, outcome
+    assert git(runtime, "rev-parse", "HEAD") != old
+
+
+def test_a_failed_checkout_that_left_files_changed_is_stuck(tmp_path):
+    """HEAD unmoved is not enough: a checkout can fail after it rewrote files, and a plain
+    checkout of the old commit keeps those edits. Before RA-9095 this read as a clean
+    "update failed: checkout" on a half-written tree. Only a clean tree on the old
+    commit counts as back."""
+    origin, runtime, _ = origin_and_runtime(tmp_path)
+    new = commit_preflight(origin, 0, "ok")
+    target = runtime / "mesh" / "preflight.py"
+
+    def run(cmd, *a, **k):
+        if "checkout" in cmd and cmd[-1] == new:
+            target.write_text("half written\n")
+            return subprocess.CompletedProcess(cmd, 1, "", "planted")
+        return subprocess.run(cmd, *a, **k)
+    outcome = su.Updater(runtime, "claude", run=run).try_update()
+    assert outcome.startswith("stuck:"), outcome
+    assert target.read_text() == "half written\n"  # left as found for a person to see
