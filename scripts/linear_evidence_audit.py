@@ -88,6 +88,14 @@ def may_write(api_key: str, issue: dict, allowed: list[str]) -> bool:
     return ok
 
 
+def write_issue(api_key: str, issue: dict, allowed: list[str], query: str, variables: dict) -> bool:
+    """The only way this audit mutates an issue: re-check its project, then send one mutation."""
+    if not may_write(api_key, issue, allowed):
+        return False
+    gql(api_key, query, variables)
+    return True
+
+
 def gql(api_key: str, query: str, variables: dict | None = None) -> dict:
     payload = json.dumps({"query": query, "variables": variables or {}}).encode()
     req = urllib.request.Request(
@@ -159,14 +167,14 @@ def stale_active(api_key: str, project_ids: list[str], days: int) -> list[dict]:
     return [n for n in nodes if "AWAITING" not in n["title"].upper()]
 
 
-def flag_stale(api_key: str, issue: dict, days: int) -> None:
+def flag_stale(api_key: str, issue: dict, days: int, allowed: list[str]) -> bool:
     comment = (
         f"{STALE_MARKER} This issue has sat in an active state for {days}+ days with no "
         f"updates (last touch {issue['updatedAt'][:10]}). Active columns must reflect live "
         f"work: post a status update, move it back to Todo/Backlog, or close it with "
         f"evidence. Flagged by the daily audit."
     )
-    gql(api_key, """
+    return write_issue(api_key, issue, allowed, """
       mutation($input: CommentCreateInput!) {
         commentCreate(input: $input) { success }
       }""", {"input": {"issueId": issue["id"], "body": comment}})
@@ -199,13 +207,14 @@ def ensure_label(api_key: str, team_id: str, name: str) -> str:
     return data["issueLabelCreate"]["issueLabel"]["id"]
 
 
-def flag(api_key: str, issue: dict, label_id: str) -> None:
+def flag(api_key: str, issue: dict, label_id: str, allowed: list[str]) -> bool:
     existing = [l["name"] for l in issue["labels"]["nodes"]]
     if SUSPECT_LABEL not in existing:
-        gql(api_key, """
+        if not write_issue(api_key, issue, allowed, """
           mutation($id: String!, $labelId: String!) {
             issueAddLabel(id: $id, labelId: $labelId) { success }
-          }""", {"id": issue["id"], "labelId": label_id})
+          }""", {"id": issue["id"], "labelId": label_id}):
+            return False
     comment = (
         f"{AUDIT_MARKER} This issue moved to Done with **no linked PR or commit**. "
         f"Evidence is required for completed work: attach the merged PR "
@@ -213,7 +222,7 @@ def flag(api_key: str, issue: dict, label_id: str) -> None:
         f"`{EXEMPT_LABEL}` label if this was legitimately non-code work. "
         f"Until then the completion claim is unverified."
     )
-    gql(api_key, """
+    return write_issue(api_key, issue, allowed, """
       mutation($input: CommentCreateInput!) {
         commentCreate(input: $input) { success }
       }""", {"input": {"issueId": issue["id"], "body": comment}})
@@ -222,18 +231,14 @@ def flag(api_key: str, issue: dict, label_id: str) -> None:
 def write_flags(api_key: str, suspects: list[dict], stale: list[dict], days: int, allowed: list[str]) -> None:
     label_cache: dict[str, str] = {}
     for i in suspects:
-        if not may_write(api_key, i, allowed):
-            continue
         team_id = i["team"]["id"]
         if team_id not in label_cache:
             label_cache[team_id] = ensure_label(api_key, team_id, SUSPECT_LABEL)
-        flag(api_key, i, label_cache[team_id])
-        log.info("flagged %s — %s", i["identifier"], i["title"][:70])
+        if flag(api_key, i, label_cache[team_id], allowed):
+            log.info("flagged %s — %s", i["identifier"], i["title"][:70])
     for i in stale:
-        if not may_write(api_key, i, allowed):
-            continue
-        flag_stale(api_key, i, days)
-        log.info("stale-flagged %s — %s", i["identifier"], i["title"][:70])
+        if flag_stale(api_key, i, days, allowed):
+            log.info("stale-flagged %s — %s", i["identifier"], i["title"][:70])
 
 
 def main() -> int:

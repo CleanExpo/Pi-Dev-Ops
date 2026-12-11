@@ -61,9 +61,10 @@ def _write_run(audit, monkeypatch, project_of_issue):
 
     def fake_gql(_key, query, variables=None):
         if "issue(id:" in query:
-            if isinstance(project_of_issue, Exception):
-                raise project_of_issue
-            return {"issue": {"project": project_of_issue}}
+            seen = project_of_issue.pop(0) if isinstance(project_of_issue, list) else project_of_issue
+            if isinstance(seen, Exception):
+                raise seen
+            return {"issue": {"project": seen}}
         if "mutation" in query:
             sent.append(query.split("{")[1].split("(")[0].strip() if "{" in query else query)
         return {"team": {"labels": {"nodes": [{"id": "l", "name": audit.SUSPECT_LABEL}]}}}
@@ -91,3 +92,9 @@ def test_issue_whose_project_cannot_be_read_is_not_written(monkeypatch):
 def test_issue_still_in_an_audited_project_is_written(monkeypatch):
     audit = load()
     assert _write_run(audit, monkeypatch, {"id": "KEEP"}) != []
+
+
+def test_issue_moved_into_ccw_crm_between_two_mutations_gets_no_second_write(monkeypatch):
+    audit = load()
+    sent = _write_run(audit, monkeypatch, [{"id": "keep"}, {"id": CCW_CRM}, {"id": CCW_CRM}])
+    assert sent == ["issueAddLabel"]
