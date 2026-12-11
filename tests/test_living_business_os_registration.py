@@ -15,6 +15,9 @@ from pathlib import Path
 import yaml
 
 from src.tao import skills as tao_skills
+import pytest
+
+pytestmark = pytest.mark.library_scan
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKILL = "living-business-os"

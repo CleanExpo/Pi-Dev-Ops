@@ -6,7 +6,7 @@ settings.json after 03_quality_gate (or at the end of the first Stop group).
 Safe to re-run: does nothing if already installed. Run by bootstrap.sh, or直接:
   python3 ~/.claude/skills/forge/install/install-evidence-gate.py
 """
-import json, os, shutil, subprocess, sys, tempfile
+import json, os, shlex, shutil, subprocess, sys, tempfile, time
 
 HOME = os.environ["HOME"]
 INSTALL_DIR = os.path.join(HOME, ".claude", "skills", "forge", "install")
@@ -21,7 +21,30 @@ DST = os.path.join(DST_DIR, "04_evidence_gate.py")
 DEP_SRC = os.path.join(INSTALL_DIR, "hook_failure.py")
 DEP_DST = os.path.join(HOOKS_DIR, "hook_failure.py")
 SETTINGS = os.path.join(HOME, ".claude", "settings.json")
-CMD = f"/usr/bin/env python3 {DST}"
+
+
+def command(gate_path):
+    """How this machine starts a gate, as an argument list.
+
+    The probe runs this list and settings.json gets the same one as text, so what was proven is what
+    was registered. Windows has no /usr/bin/env to start (WinError 2, UNI-3639), and its `python3` is
+    whichever one is first on PATH at the time, so there the running interpreter is named in full.
+    """
+    if sys.platform == "win32":
+        return [sys.executable.replace("\\", "/"), gate_path.replace("\\", "/")]
+    return ["/usr/bin/env", "python3", gate_path]
+
+
+def command_text(gate_path):
+    """The same, for settings.json. A shell reads this one, and a path can hold spaces, so every part is
+    quoted. A path that needs no quotes stays as it always was written on macOS and Linux."""
+    parts = command(gate_path)
+    if sys.platform == "win32":
+        return " ".join('"%s"' % x for x in parts)
+    return " ".join(shlex.quote(x) for x in parts)
+
+
+CMD = command_text(DST)
 
 def atomic_install(src, dst):
     """Replace dst with src's contents atomically, or not at all.
@@ -74,7 +97,8 @@ def probe(gate_path):
          test_skip_env_var_no_longer_switches_the_gate_off.
       2. sys.executable is not necessarily the interpreter the hook runs under —
          CMD invokes `/usr/bin/env python3`. Installing from a virtualenv would
-         probe a different Python with a different sys.path than production.
+         probe a different Python with a different sys.path than production. On Windows
+         CMD names sys.executable itself; command() is the one source for both.
       3. Absence of the fallback markers was treated as success. A gate that dies
          before main() — a SystemExit at import, a signal, any crash — also emits no
          markers. Absence of a bad sign is not a good sign, so success now requires a
@@ -84,7 +108,7 @@ def probe(gate_path):
     """
     env = dict(os.environ)
     try:
-        r = subprocess.run(["/usr/bin/env", "python3", gate_path], input="{}",
+        r = subprocess.run(command(gate_path), input="{}",
                            capture_output=True, text=True, timeout=30, env=env)
     except subprocess.TimeoutExpired:
         return "gate did not terminate within 30s"
@@ -96,6 +120,39 @@ def probe(gate_path):
         return ("gate produced no execution sentinel — it did not reach main(); "
                 f"stdout={(r.stdout or '').strip()[:120]!r}")
     return None
+
+
+def write_settings(before, s):
+    """Replace settings.json with s, atomically, and keep its old bytes beside it.
+
+    The running session reads this file, and it holds every hook on the machine. Opened with "w" and
+    the machine's own encoding, a crash part way left it empty, and on Windows every other character
+    and line ending came back changed.
+    """
+    path = os.path.realpath(SETTINGS)
+    text = json.dumps(s, indent=2, ensure_ascii=False)
+    if before.endswith(b"\n"):
+        text += "\n"
+    if b"\r\n" in before:
+        text = text.replace("\n", "\r\n")
+    fd, backup = tempfile.mkstemp(dir=os.path.dirname(path), prefix="settings.json.bak-",
+                                  suffix=time.strftime("-%Y%m%d-%H%M%S"))
+    with os.fdopen(fd, "wb") as f:
+        f.write(before)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".install-tmp-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(text.encode("utf-8"))
+            f.flush()
+            os.fsync(f.fileno())
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def main():
@@ -149,7 +206,9 @@ def main():
 
     if not os.path.exists(SETTINGS):
         print("note: no settings.json — hook copied but not registered (register manually)"); return 0
-    s = json.load(open(SETTINGS))
+    with open(SETTINGS, "rb") as f:
+        before = f.read()
+    s = json.loads(before.decode("utf-8"))
     stop = s.setdefault("hooks", {}).setdefault("Stop", [])
     existing = [h.get("command", "") for grp in stop for h in grp.get("hooks", [])]
     if any("04_evidence_gate.py" in c for c in existing):
@@ -161,8 +220,7 @@ def main():
         hooks.insert(idx + 1, entry)
     else:
         stop.append({"hooks": [entry]})
-    json.dump(s, open(SETTINGS, "w"), indent=2)
-    json.load(open(SETTINGS))  # validity check
+    write_settings(before, s)
     print("installed + registered 04_evidence_gate.py after 03_quality_gate")
     return 0
 

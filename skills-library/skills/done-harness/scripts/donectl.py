@@ -21,8 +21,10 @@ Subcommands:
   refresh       re-observe truth; mark HEAD-bound evidence stale when it moved
   revise <goal> supersede a locked contract with a new version; never edits it.
                 This is also how a SECOND work item starts on the same branch: the
-                earlier item and its evidence stay on disk under work/<id>
-  criteria put --id ID --text TEXT --recipe CMD [--timeout S] [--replace]
+                earlier item and its evidence stay on disk under work/<id>. When
+                status reads CONFLICTED (several unsuperseded contracts for this
+                identity), revise supersedes all of them with one new draft.
+  criteria put --id ID --text TEXT --recipe CMD [--timeout S] [--lock PATH] [--replace]
                 append one criterion to the DRAFT contract (RA-8141). Not `add`:
                 "add " contains the gate's "dd " denylist entry, so the mutation
                 gate would refuse it.
@@ -37,7 +39,9 @@ Subcommands:
   verify        run each criterion recipe and bind exit codes to the exact HEAD
   verify ID...  run only those criteria to diagnose; PARTIAL, never a PASS
                 (full output of every recipe: ~/.cache/donectl/<work>/<head>/<id>.log;
-                 a criterion may set "timeout": seconds, 1-7200, default 900)
+                 a criterion may set "timeout": seconds, 1-7200, default 900, and
+                 "lock": an absolute path to a shared lock taken first-come-first-served
+                 before the recipe runs; the timeout starts once it is held)
   resume        re-observe real state and replay the last recorded proof
   explain       plain-language account of the current contract
   doctor        harness self-test and enforcement status
@@ -45,6 +49,10 @@ Subcommands:
 The operations above are what /done documents. identity, integrity,
 preflight and selftest are the internal measurements they are built on;
 doctor is the documented name for selftest.
+
+The active work item is read from the contracts, not from ACTIVE.json: the one
+work/<id>/contract.json whose identity_key is this branch/worktree and that no other
+contract of that identity supersedes (see _active_work). ACTIVE.json is a cache.
 """
 import hashlib
 import json
@@ -176,9 +184,71 @@ def identity(cwd=None):
 
 
 def done_root(ident):
-    if not ident.get("git_root"):
+    """The repository's Done tree, or None. ONE owner for "where is the tree".
+
+    UNI-2667 review round 1 (codex, 7dcf57f6): with `.claude` linked outside the
+    repository, `init` built the tree there and preflight anchored contract writes to
+    the far side of the link. A root that resolves anywhere except
+    <real git root>/.claude/done is refused here, so every caller fails closed on it
+    instead of each one re-deriving a containment check.
+    """
+    if not ident.get("git_root") or done_root_escapes(ident):
         return None
     return os.path.join(ident["git_root"], ".claude", "done")
+
+
+def done_root_escapes(ident):
+    """True when <git root>/.claude/done resolves outside the repository (a symlink or
+    junction on .claude or .claude/done). A path that cannot be resolved counts as
+    escaping."""
+    git_root = ident.get("git_root")
+    if not git_root:
+        return False
+    try:
+        want = os.path.join(os.path.realpath(git_root), ".claude", "done")
+        got = os.path.realpath(os.path.join(git_root, ".claude", "done"))
+    except (OSError, ValueError):
+        return True
+    return os.path.normcase(want) != os.path.normcase(got)
+
+
+# Estate scope (UNI-2667, founder decision 20/11/2026): in a Unite-Group-owned repository a
+# missing Done tree is NOT permission to proceed. Ownership is an allow-list of GitHub
+# owners read from remote.origin.url, so a new estate repository is covered the day it is
+# cloned. ONE owner for this rule: preflight, init and selftest all call estate_scope().
+ESTATE_OWNERS = ("cleanexpo",)
+
+
+def remote_owner(url):
+    """The owner segment of a remote URL: the path part before the repository name.
+    Host-agnostic on purpose: an ~/.ssh/config alias such as git@github.com-work:Owner/r.git
+    must not turn an estate repository into a foreign one (that would fail OPEN)."""
+    parts = [p for p in re.split(r"[/:]", (url or "").strip().rstrip("/")) if p]
+    return parts[-2].lower() if len(parts) >= 2 else ""
+
+
+def estate_scope(ident):
+    """True: an estate repository. False: out of scope. None: the probe failed (UNPROVEN).
+
+    Named limits, measured rather than hidden: a repository with no origin remote is out
+    of scope (it cannot be pushed or released as-is), and the agent home ~/.claude (a
+    skills-library checkout that also holds agent memory and state) is out of scope so
+    a fail-closed gate cannot lock the agent out of its own state and repair path."""
+    root = ident.get("git_root")
+    if not root:
+        return False
+    try:
+        if os.path.realpath(root) == os.path.realpath(
+                os.path.join(os.path.expanduser("~"), ".claude")):
+            return False
+    except Exception:  # noqa: BLE001 - an unresolvable path is not provably the home
+        pass
+    rc, url = git(["config", "--get", "remote.origin.url"], root)
+    if rc == 1 and not url:
+        return False  # git's documented "key not set": no origin remote
+    if rc != 0:
+        return None
+    return remote_owner(url) in ESTATE_OWNERS
 
 
 # ------------------------------------------------------------------------- status
@@ -188,6 +258,22 @@ def _read_json(path):
             return json.load(f)
     except Exception:
         return None
+
+
+def _read_lock(wdir):
+    """(present, record) for a work item's lock.json. The ONE place that decides "locked".
+
+    A lock.json that exists but is not a non-empty JSON object (garbled, empty, {}, a
+    list, null) is still a lock: present=True, record=None. Callers branch on `present`. Each reader once made this call itself, and
+    review r2 found the corrupt-lock case fixed in one writer only while `start` superseded
+    the item and `lock` re-froze over it. Writers refuse on `present`; only status reads
+    `record`, and treats a missing record as unreadable, never as unlocked."""
+    path = os.path.join(wdir, "lock.json")
+    if not os.path.lexists(path):
+        return False, None
+    rec = _read_json(path)
+    # An empty object records nothing a lock must hold, so it is unreadable too (review r3).
+    return True, (rec if isinstance(rec, dict) and rec else None)
 
 
 def status(cwd=None):
@@ -209,18 +295,25 @@ def status(cwd=None):
         st["reasons"].append("no .claude/done tree at the git root")
         return st
 
-    active = _read_json(os.path.join(root, "ACTIVE.json")) or {}
-    key = f"{ident.get('branch')}@{os.path.realpath(ident.get('git_dir') or '')}"
-    work_id = active.get("by_identity", {}).get(key)  # no `default`: see _active_work
+    try:
+        work_id = _active_work(root, ident)
+    except ActiveConflict as e:
+        st["contract_status"] = "CONFLICTED"
+        st["reasons"].append(str(e))
+        return st
     st["work_id"] = work_id
     if not work_id:
-        st["reasons"].append("no active work item mapped to this branch/worktree")
+        st["reasons"].append("no contract in .claude/done/work belongs to this branch/worktree")
         return st
 
     wdir = os.path.join(root, "work", work_id)
     contract = _read_json(os.path.join(wdir, "contract.json"))
-    lock = _read_json(os.path.join(wdir, "lock.json"))
-    wstate = _read_json(os.path.join(wdir, "state.json")) or {}
+    lock_present, lock = _read_lock(wdir)
+    wstate = _read_state(wdir) or {}
+
+    if wstate.get("runtime_error"):
+        st["runtime_error"] = wstate["runtime_error"]
+        st["reasons"].append(wstate["runtime_error"])
 
     if not contract:
         st["reasons"].append(f"work item {work_id} has no contract.json")
@@ -229,6 +322,11 @@ def status(cwd=None):
     st["contract_status"] = "DRAFT"
     st["contract_digest"] = digest(contract)
 
+    if lock_present and lock is None:
+        st["reasons"].append("lock.json is present but unreadable (not a JSON object); it still "
+                             "counts as a lock, so start and lock refuse - use `revise` to open "
+                             "a new version")
+        return st
     if not lock:
         st["reasons"].append("contract exists but is not locked")
         return st
@@ -434,7 +532,7 @@ def integrity(cwd=None):
     """Hard integrity check. Returns rc 0 only when every binding still holds."""
     st = status(cwd)
     problems = list(st["reasons"])
-    ok = st["contract_status"] == "LOCKED" and not any(
+    ok = st["contract_status"] == "LOCKED" and not st.get("runtime_error") and not any(
         "digest mismatch" in p or "tamper" in p for p in problems
     )
     return {
@@ -447,13 +545,135 @@ def integrity(cwd=None):
 
 
 # ---------------------------------------------------------------------- preflight
-READONLY_PREFIXES = (
-    "git status", "git log", "git diff", "git show", "git rev-parse", "git ls-files",
-    "git ls-remote", "git branch", "git remote", "git config --get", "git cat-file",
-    "ls", "dir", "cat", "head", "tail", "wc", "grep", "rg", "find", "stat", "file",
-    "echo", "pwd", "which", "type", "printf", "sort", "uniq", "cut", "awk", "sed -n",
-    "node --version", "python --version", "npm ls", "claude --version", "claude doctor",
-)
+# READ-ONLY COMMANDS: GRAMMAR-NEUTRAL WORDS, THEN AN ALLOW-LIST OF OPTIONS PER TOOL.
+#
+# Kind K1 in UNI-2667 (see the evidence kind table): this classifier let a mutating
+# command through seven times. A prefix plus a deny-list leaked four times (`find
+# -delete`, `git branch -D`, `python-evil`, `git remote set-url`). An argv shape table
+# behind a bash-grammar quote scan leaked twice more in review round 2 (codex,
+# 07982dec): PowerShell reads a backslash as text, so `git status \| Out-File x` ran a
+# pipe that the bash scan called escaped; and tools kept "any argument" rules, so
+# options that run programs (`git diff --textconv`) were allowed by default.
+#
+# The two shells this gate serves disagree about quoting, escapes, commas, `@`, `%` and
+# globs. So a read-only command may use NONE of them: each whitespace-separated word
+# must match _PLAIN_WORD, which bash and PowerShell both read as one literal argument.
+# argv[0] must be a bare tool name. Every OPTION must be on that tool's allow-list; a
+# tool listed with no option list takes any option only because it has none that writes
+# or runs a program. Anything not listed is denied. Blocked reads still have the
+# Read/Grep/Glob tools, which this gate never stops.
+#
+# Named limit K4: git runs programs named in git config (textconv is on by default for
+# `git diff` and `git log`), and a bare name resolves through PATH. With the gate closed
+# no agent route here can write git config or a PATH directory; see the kind table.
+_PLAIN_WORD = re.compile(r"^[A-Za-z0-9._/:=+~^-]+$")
+
+# Tools with no option that writes a file or runs a program: any option, any operand.
+_RO_ANY_ARGS = frozenset(("ls", "dir", "cat", "head", "tail", "wc", "grep", "stat",
+                          "echo", "pwd", "which", "type", "printf", "cut"))
+# Exact commands, no further arguments.
+_RO_EXACT = frozenset((("node", "--version"), ("python", "--version"),
+                       ("claude", "--version"), ("claude", "doctor"), ("npm", "ls")))
+_FIND_OPTS = frozenset(("-name", "-iname", "-path", "-ipath", "-type", "-maxdepth",
+                        "-mindepth", "-size", "-mtime", "-newer", "-print", "-not",
+                        "-o", "-a", "-L", "-H", "-P"))
+
+# git: each subcommand's options, exact or by prefix (the part before a value).
+_GIT_LOG_OPTS = {"--oneline", "--stat", "--shortstat", "--numstat", "--name-only",
+                 "--name-status", "--graph", "--decorate", "--all", "--no-merges",
+                 "--merges", "--first-parent", "--reverse", "-p", "--patch", "--no-patch",
+                 "-n", "--no-color", "--abbrev-commit", "--no-decorate"}
+_GIT_LOG_PREFIX = ("--max-count=", "--format=", "--pretty=", "--since=", "--until=",
+                   "--author=", "--date=", "--decorate=", "--color=never")
+_GIT_DIFF_OPTS = {"--stat", "--shortstat", "--numstat", "--name-only", "--name-status",
+                  "--cached", "--staged", "--check", "-p", "--patch", "--no-color", "-w",
+                  "--ignore-all-space", "--no-ext-diff", "--no-textconv", "--summary"}
+_GIT_DIFF_PREFIX = ("--unified=", "--diff-filter=", "--stat=", "--color=never", "-U")
+_GIT_OPTS = {
+    "status": ({"-s", "--short", "-b", "--branch", "-sb", "--porcelain", "--porcelain=v1",
+                "--porcelain=v2", "-uno", "-unormal", "-uall", "--ignored", "-v",
+                "--untracked-files=no", "--untracked-files=normal",
+                "--untracked-files=all"}, ()),
+    "log": (_GIT_LOG_OPTS | _GIT_DIFF_OPTS, _GIT_LOG_PREFIX + _GIT_DIFF_PREFIX),
+    "show": (_GIT_LOG_OPTS | _GIT_DIFF_OPTS, _GIT_LOG_PREFIX + _GIT_DIFF_PREFIX),
+    "diff": (_GIT_DIFF_OPTS, _GIT_DIFF_PREFIX),
+    "rev-parse": ({"--abbrev-ref", "--short", "--show-toplevel", "--git-dir",
+                   "--git-common-dir", "--is-inside-work-tree", "--verify",
+                   "--symbolic-full-name", "--show-prefix", "-q", "--quiet"},
+                  ("--short=",)),
+    "ls-files": ({"-m", "-o", "-d", "-s", "-c", "--modified", "--others", "--deleted",
+                  "--cached", "--stage", "--exclude-standard", "--full-name"}, ()),
+}
+_GIT_BRANCH_FLAGS = frozenset(("-a", "-r", "-v", "-vv", "--all", "--remotes", "--verbose",
+                               "--show-current", "--list", "-l", "--no-color"))
+_GIT_BRANCH_VALUE_FLAGS = ("--format=", "--sort=", "--contains=", "--no-contains=",
+                           "--merged=", "--no-merged=", "--points-at=")
+_GIT_CONFIG_SCOPE = frozenset(("--local", "--global", "--system", "--show-origin",
+                               "--show-scope", "--null", "-z"))
+
+
+def _opts_allowed(args, exact, prefixes, digits_ok=False):
+    """Every argument starting with '-' is a listed option; operands are free. After
+    `--` everything is an operand (a path), which git and find both honour."""
+    for a in args:
+        if a == "--":
+            return True
+        if not a.startswith("-"):
+            continue
+        if a in exact or (prefixes and a.startswith(prefixes)):
+            continue
+        if digits_ok and a[1:].isdigit():
+            continue                       # `git log -5`
+        return False
+    return True
+
+
+def _git_args_read_only(args):
+    if not args:
+        return False
+    sub, rest = args[0], args[1:]
+    if sub in _GIT_OPTS:
+        exact, prefixes = _GIT_OPTS[sub]
+        return _opts_allowed(rest, exact, prefixes, digits_ok=sub in ("log", "show"))
+    if sub == "branch":
+        listing = "--list" in rest or "-l" in rest
+        for a in rest:
+            if a in _GIT_BRANCH_FLAGS or a.startswith(_GIT_BRANCH_VALUE_FLAGS):
+                continue
+            if listing and not a.startswith("-"):
+                continue                  # a pattern for --list
+            return False
+        return True
+    if sub == "remote":
+        return (rest in ([], ["-v"], ["--verbose"])
+                or (len(rest) == 2 and rest[0] == "get-url"))
+    if sub == "config":
+        i = 0
+        while i < len(rest) and rest[i] in _GIT_CONFIG_SCOPE:
+            i += 1
+        q = rest[i:]
+        return ((len(q) == 2 and q[0] in ("--get", "--get-all", "--get-regexp"))
+                or q in (["--list"], ["-l"]))
+    return False
+
+
+def _argv_read_only(argv):
+    tool = argv[0]
+    if "/" in tool or tool.startswith("."):
+        return False                       # a path, not a tool name
+    tool = tool.lower()
+    if tool.endswith(".exe"):
+        tool = tool[:-4]
+    args = argv[1:]
+    if (tool,) + tuple(a.lower() for a in args) in _RO_EXACT:
+        return True
+    if tool in _RO_ANY_ARGS:
+        return True
+    if tool == "git":
+        return _git_args_read_only(args)
+    if tool == "find":
+        return _opts_allowed(args, _FIND_OPTS, ())
+    return False
 
 
 DESTRUCTIVE_SUBSTRINGS = (
@@ -474,19 +694,18 @@ DESTRUCTIVE_SUBSTRINGS = (
 def command_is_readonly(cmd: str) -> bool:
     """Conservative allowlist. Unknown means mutation-capable, which means denied.
 
-    This is deliberately dumb. A cleverer parser is a bigger attack surface, and
-    the failure direction of a dumb allowlist is 'blocked work', not 'silent write'.
+    Every word must be a plain word (see _PLAIN_WORD): no quote, escape, operator, glob,
+    comma or `@`, so bash and PowerShell split it into the same argv. Then argv[0] must
+    be a bare listed tool and every option must be on that tool's allow-list.
     """
-    c = " ".join((cmd or "").split()).lower()
-    if not c:
-        return False
-    for bad in DESTRUCTIVE_SUBSTRINGS:
-        if bad in c:
+    argv = (cmd or "").split()
+    if not argv or not all(_PLAIN_WORD.match(w) for w in argv):
+        return False                        # quotes, escapes, operators: not plain words
+    low = " ".join(argv).lower()
+    for bad in DESTRUCTIVE_SUBSTRINGS:      # defence in depth only; can never allow
+        if bad in low:
             return False
-    # Prefix match on a TOKEN boundary. Bare startswith let "find . -delete" ride in
-    # on the "find" prefix and "git branch -D x" on "git branch"; a prefix that is
-    # not followed by end-of-string or a space is a different command.
-    return any(c == p or c.startswith(p + " ") for p in READONLY_PREFIXES)
+    return _argv_read_only(argv)
 
 
 SHELL_SPECIALS = set(";&|<>`$()*?[]{}!\n\r")
@@ -620,6 +839,62 @@ def _is_trusted_interpreter(path: str) -> bool:
         os.path.normcase(d) for d in _trusted_interpreter_dirs()}
 
 
+# The form CLAUDE.md and SKILL.md tell every agent to type is
+#   python3 "$HOME/.claude/skills/done-harness/scripts/donectl.py" <sub>
+# and it was refused, because `$`, `{` and `}` are SHELL_SPECIALS (board card
+# 1PCT-DONE-GATE-HOOK-REFUSES-HOME-DONECTL). The gate must not learn to run the shell's expansion
+# on a whole command; that is the door the rule above exists to keep shut. So exactly ONE token is
+# rewritten, and only this shape of it: the first non-flag argument after the interpreter, spelled
+# `$HOME/<plain path>` or `${HOME}/<plain path>`, bare or in double quotes. It is rewritten to the
+# literal home folder, shell-quoted, and the WHOLE command then goes through every check below
+# unchanged, so a `$` anywhere else (a later argument, the interpreter, a substitution) still
+# refuses, and the realpath compare against this file still decides.
+_HOME_TOKEN = re.compile(
+    # The interpreter token is a bare word or a fully quoted one (a path with a space reaches the gate as
+    # '/a b/python3'); none may hold $, a backtick or a backslash, so the head is inert text. Whether that
+    # token IS a trusted python is still decided by the unchanged checks that run on the rewritten command.
+    r"^(?P<head>(?:'[^'\n]*'|\"[^\"$`\\\n]*\"|[^\s$\"'`\\]+)(?:\s+-[A-Za-z]+)*\s+)"
+    r"(?P<q>\"?)(?:\$HOME|\$\{HOME\})"
+    r"(?P<rest>/[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*)"  # plain path segments only
+    r"(?P=q)(?P<tail>(?:\s.*)?)$", re.DOTALL)
+_SAFE_BARE_HOME = re.compile(r"^/[A-Za-z0-9._+/-]*$")   # a bare $HOME the shell would not split or glob
+
+
+def _home_for_script_token():
+    """The folder `$HOME` means to the shell that runs the command, or None when it cannot be known.
+
+    The same source the existing `expanduser` handling reads, so the two cannot disagree. If they
+    could (Windows prefers USERPROFILE; an unset or relative HOME), the answer is None and the
+    command is refused rather than guessed.
+    """
+    home = os.environ.get("HOME")
+    if not home or not os.path.isabs(home) or "\n" in home or "\r" in home:
+        return None
+    try:
+        if os.path.normpath(os.path.expanduser("~")) != os.path.normpath(home):
+            return None
+    except (OSError, ValueError):
+        return None
+    return home
+
+
+def _expand_home_on_script_token(c: str) -> str:
+    """`c` with an exact leading `$HOME/` or `${HOME}/` on the script-path token made literal.
+
+    Returns `c` untouched for every other shape, which then meets the `$` refusal as before.
+    """
+    m = _HOME_TOKEN.match(c)
+    if not m or ".." in m.group("rest").split("/"):
+        return c
+    home = _home_for_script_token()
+    if home is None:
+        return c
+    if not m.group("q") and not _SAFE_BARE_HOME.match(home):
+        return c      # the shell would split or glob an unquoted HOME that holds a space
+    literal = shlex.quote(home.rstrip("/") + m.group("rest"))
+    return m.group("head") + literal + m.group("tail")
+
+
 def command_is_donectl(cmd: str) -> bool:
     """True for an invocation of this very file.
 
@@ -655,6 +930,7 @@ def command_is_donectl(cmd: str) -> bool:
     c = (cmd or "").strip()
     if not c:
         return False
+    c = _expand_home_on_script_token(c)    # one token, one shape; see _HOME_TOKEN
 
     # Shell-special characters end the analysis — but ONLY when they are UNQUOTED.
     #
@@ -776,7 +1052,19 @@ def preflight(tool_name: str, payload: dict, cwd=None):
                           real_target.startswith(real_root + os.sep))
             except Exception:  # noqa: BLE001 - a path we cannot resolve is not inside
                 inside = False
-            if inside:
+            # The bootstrap marker is written by `donectl init` alone. A tool that could
+            # write it could grant itself the bootstrap (UNI-2667 review round 3).
+            if inside and os.path.normcase(real_target) == os.path.normcase(
+                    os.path.join(real_root, BOOTSTRAP_MARKER)):
+                res.update(reason="%s is written only by `donectl init "
+                                  "--authorised-by`; no tool may write it" % BOOTSTRAP_MARKER)
+                return res
+            # In an estate repository the tree must come from an authorised, audited
+            # `donectl init` (UNI-2667). A Write may build a contract inside a
+            # bootstrapped tree; it may not conjure the tree, or use a hand-made folder,
+            # and skip the bootstrap record.
+            if inside and (tree_authority(ident, root)[0] is True if os.path.isdir(root)
+                           else estate_scope(ident) is False):
                 res.update(decision="ALLOW",
                            reason="write inside this repo's .claude/done (contract construction)")
                 return res
@@ -801,9 +1089,32 @@ def preflight(tool_name: str, payload: dict, cwd=None):
 
     root = done_root(ident)
     if not root or not os.path.isdir(root):
+        scope = estate_scope(ident)
+        if scope is None:
+            res.update(reason="UNPROVEN: could not read remote.origin.url, so estate "
+                              "ownership is unknown - failing closed")
+            return res
+        if scope and done_root_escapes(ident):
+            res.update(reason=".claude/done resolves outside the repository (symlink or "
+                              "junction) - a tree elsewhere is never this repository's "
+                              "contract; remove the link")
+            return res
+        if scope:
+            # Founder decision 20/11/2026 (UNI-2667): fail closed. The way out is the
+            # authorised bootstrap, which creates the tree and grants nothing else.
+            res.update(reason="no .claude/done tree in this Unite-Group repository - a "
+                              "missing tree is never permission. Bootstrap it with "
+                              "`donectl init --authorised-by \"<who/ticket>\"`, then "
+                              "start and lock a contract")
+            return res
         res.update(decision="ALLOW",
-                   reason="no .claude/done tree in this repo - /done was never "
-                          "started here, so it gates nothing")
+                   reason="no .claude/done tree and not an estate repository - the "
+                          "/done gate is out of scope here")
+        return res
+
+    ok, why = tree_authority(ident, root)
+    if ok is not True:
+        res.update(reason=why)
         return res
 
     if st["contract_status"] != "LOCKED":
@@ -846,7 +1157,11 @@ def selftest(cwd=None):
         os.makedirs(os.path.join(probe_dir, ".claude", "done"), exist_ok=True)
         if rc != 0:
             probe_setup = f"git init failed rc={rc} {txt[-200:]}"
-        elif (identity(probe_dir).get("git_root") or "") != os.path.realpath(probe_dir):
+        # Compare resolved, case-normalised paths. On Windows git prints "C:/Users/..."
+        # with forward slashes while realpath gives backslashes, so a raw string compare
+        # failed on every Windows run (measured 20/11/2026: main selftest 3/8 UNPROVEN).
+        elif os.path.normcase(os.path.realpath(identity(probe_dir).get("git_root") or "")) \
+                != os.path.normcase(os.path.realpath(probe_dir)):
             probe_setup = "git init reported success but the probe dir is not its own repository"
         controls = [
             ("mutation with no locked contract must DENY",
@@ -879,6 +1194,24 @@ def selftest(cwd=None):
     finally:
         shutil.rmtree(probe_dir, ignore_errors=True)
 
+    # UNI-2667: the case the 7/7 selftest never built. An estate repository with NO
+    # done tree at all must DENY; until 20/11/2026 it returned ALLOW ("gates nothing").
+    estate_dir = tempfile.mkdtemp(prefix="donectl-selftest-estate-")
+    try:
+        rc1, t1 = git(["init", "-q", estate_dir])
+        rc2, t2 = git(["remote", "add", "origin",
+                       "https://github.com/CleanExpo/selftest-probe.git"], estate_dir)
+        name = "estate repo with NO done tree: mutation must DENY"
+        if rc1 != 0 or rc2 != 0 or estate_scope(identity(estate_dir)) is not True:
+            checks.append((name, None, "NOT_RUN: estate fixture failed rc=%s/%s %s"
+                           % (rc1, rc2, (t1 + t2)[-160:])))
+        else:
+            d = preflight("Write", {"file_path": os.path.join(estate_dir, "product.ts")},
+                          estate_dir)
+            checks.append((name, d["decision"] == "DENY", d["decision"]))
+    finally:
+        shutil.rmtree(estate_dir, ignore_errors=True)
+
     a, b = {"x": 1, "y": 2}, {"y": 2, "x": 1}
     checks.append(("digest is key-order independent", digest(a) == digest(b), "n/a"))
     checks.append(("digest changes when content changes", digest(a) != digest({"x": 2, "y": 2}), "n/a"))
@@ -898,30 +1231,212 @@ def selftest(cwd=None):
 
 
 # --------------------------------------------------------------------------- init
-def init(cwd=None):
+def init(cwd=None, authorised_by=None):
     ident = identity(cwd)
     if not ident.get("git_root"):
         return {"error": "not a git repository; refusing to guess a project root"}, 1
     root = done_root(ident)
+    if root is None:
+        return {"error": ".claude/done resolves outside the repository (symlink or "
+                         "junction); refusing to build a tree there"}, 2
+    scope = estate_scope(ident)
+    if os.path.isdir(root) and tree_authority(ident, root)[0] is True:
+        # A bootstrapped tree: fill in any missing parts. Not a bootstrap, so no audit row.
+        made = [os.path.join(os.path.relpath(root, ident["git_root"]), m) if m else
+                os.path.relpath(root, ident["git_root"]) for m in _fill_tree(root)]
+        return {"schema": SCHEMA, "git_root": ident["git_root"], "created": made}, 0
+
+    # UNI-2667 bootstrap. In an estate repository a tree is bootstrapped only with a
+    # named authoriser, and every bootstrap is appended to an audit log outside the
+    # repository. It creates the tree and nothing else: no contract is locked, so
+    # product edits stay DENIED until `start` + `lock`.
+    #
+    # Review round 3 (codex, 9fa1a15e): a hand-made empty .claude/done took the
+    # "existing tree" branch above and was filled with no authoriser and no audit row.
+    # A folder is not authority. The marker below is, and only this path writes it.
+    if scope is None:
+        return {"error": "UNPROVEN: estate ownership unreadable; bootstrap refused"}, 2
+    audit = None
+    if scope:
+        who = (authorised_by or "").strip()
+        if not who:
+            return {"error": "bootstrap refused: this is a Unite-Group repository and "
+                             ".claude/done has no bootstrap marker; rerun as `donectl init "
+                             "--authorised-by \"<who/ticket>\"`"}, 2
+        audit = {"schema": SCHEMA, "event": "done-bootstrap", "at_utc": utc(),
+                 "authorised_by": who, "git_root": ident["git_root"],
+                 "remote_origin": ident.get("remote_origin"),
+                 "branch": ident.get("branch"), "head": ident.get("head")}
+    if os.path.isdir(root):
+        return _mark_existing_tree(ident, root, audit)
+    return _bootstrap_tree(ident, root, audit)
+
+
+# The authority for a tree in an estate repository: written only by `init` inside the
+# audited bootstrap, never by a Write/Edit tool (preflight denies that path).
+BOOTSTRAP_MARKER = "BOOTSTRAP.json"
+
+
+def tree_is_bootstrapped(root):
+    return bool(root) and os.path.isfile(os.path.join(root, BOOTSTRAP_MARKER))
+
+
+def tree_authority(ident, root):
+    """ONE owner for "may this existing tree be used?". Returns (ok, reason).
+
+    ok True: usable. ok False: refused (estate repo, no marker). ok None: UNPROVEN.
+
+    UNI-2667 review round 4 (codex, 8e1cefc0): preflight checked the marker but
+    `_require_tree`, used by every driver command, checked only the folder. The driver
+    is always let through preflight and `verify` runs arbitrary recipes, so on a
+    hand-made tree a recipe forged the marker the stricter check trusted. Preflight,
+    `init` and `_require_tree` now all call this, and none re-derives it.
+    """
+    if tree_is_bootstrapped(root):
+        return True, None
+    scope = estate_scope(ident)
+    if scope is None:
+        return None, ("UNPROVEN: could not read remote.origin.url, so estate ownership "
+                      "is unknown - failing closed")
+    if scope:
+        return False, (".claude/done has no %s, so it was not made by the authorised "
+                       "bootstrap - a folder is not permission. Run `donectl init "
+                       "--authorised-by \"<who/ticket>\"`" % BOOTSTRAP_MARKER)
+    return True, None
+
+
+def _marker_body(audit):
+    return audit if audit is not None else {"schema": SCHEMA, "event": "done-init",
+                                            "at_utc": utc(), "authorised_by": None}
+
+
+def _append_audit(log, row):
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row, sort_keys=True) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _audit_aborted(log, ident, err):
+    try:
+        _append_audit(log, {"schema": SCHEMA, "event": "done-bootstrap-aborted",
+                            "at_utc": utc(), "git_root": ident["git_root"],
+                            "error": str(err)})
+    except OSError:
+        pass
+
+
+def _mark_existing_tree(ident, root, audit):
+    """Bootstrap a tree that exists without a marker (hand-made, or made before the
+    marker existed). Nothing already in it is removed: it may hold real contracts.
+    Order: audit row, then the marker by atomic replace, then any missing parts."""
+    rel_root = os.path.relpath(root, ident["git_root"])
+    log = bootstrap_audit_path()
+    marker = os.path.join(root, BOOTSTRAP_MARKER)
+    tmp = None
+    audited = False
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=".bootstrap-", dir=root)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(_marker_body(audit), f, indent=2, sort_keys=True)
+        if done_root(ident) is None:
+            raise OSError(".claude/done resolves outside the repository")
+        if audit is not None:
+            audit["created"] = [os.path.join(rel_root, BOOTSTRAP_MARKER)]
+            _append_audit(log, audit)
+            audited = True
+        os.replace(tmp, marker)
+        tmp = None
+    except OSError as e:
+        if tmp and os.path.exists(tmp):
+            os.remove(tmp)
+        if audited:
+            _audit_aborted(log, ident, e)
+        return {"error": "bootstrap failed and nothing was created: %s" % e}, 1
+    made = [os.path.join(rel_root, BOOTSTRAP_MARKER)] + [
+        os.path.join(rel_root, m) for m in _fill_tree(root) if m]
+    out = {"schema": SCHEMA, "git_root": ident["git_root"], "created": made}
+    if audit is not None:
+        out["bootstrap_audit"] = log
+    return out, 0
+
+
+def _fill_tree(base):
+    """Create the tree's folders and ACTIVE.json under `base`; return what was new,
+    relative to `base` ("" is `base` itself)."""
     made = []
     for sub in ("", "protocol", "schemas", "bin", "work"):
-        p = os.path.join(root, sub) if sub else root
+        p = os.path.join(base, sub) if sub else base
         if not os.path.isdir(p):
             os.makedirs(p, exist_ok=True)
-            made.append(os.path.relpath(p, ident["git_root"]))
-    active = os.path.join(root, "ACTIVE.json")
+            made.append(sub)
+    active = os.path.join(base, "ACTIVE.json")
     if not os.path.exists(active):
         with open(active, "w", encoding="utf-8") as f:
             json.dump({"schema": SCHEMA, "by_identity": {}, "default": None,
                        "created_at_utc": utc()}, f, indent=2)
-        made.append(os.path.relpath(active, ident["git_root"]))
-    return {"schema": SCHEMA, "git_root": ident["git_root"], "created": made}, 0
+        made.append("ACTIVE.json")
+    return made
+
+
+def bootstrap_audit_path():
+    return os.path.join(os.path.expanduser("~"), ".claude", "state", "done-bootstrap.jsonl")
+
+
+def _bootstrap_tree(ident, root, audit):
+    """All or nothing. UNI-2667 review round 1 (codex, 7dcf57f6): the tree was created
+    BEFORE the audit row, so a failed audit write left an unaudited tree, and a later
+    init saw the tree and skipped the audit. Now the tree is built in a staging folder
+    beside it, the audit row is written and flushed, and only then is the staging folder
+    renamed into place. Any failure removes everything this call created."""
+    rel_root = os.path.relpath(root, ident["git_root"])
+    parent = os.path.dirname(root)
+    made_parent = not os.path.isdir(parent)
+    stage = None
+    audited = False
+    log = bootstrap_audit_path()
+    try:
+        os.makedirs(parent, exist_ok=True)
+        stage = tempfile.mkdtemp(prefix=".done-bootstrap-", dir=parent)
+        created = [os.path.join(rel_root, m) if m else rel_root for m in _fill_tree(stage)]
+        if not created or created[0] != rel_root:
+            created.insert(0, rel_root)
+        created.append(os.path.join(rel_root, BOOTSTRAP_MARKER))
+        # Containment again, after creating the parent: a link swapped in meanwhile
+        # must not receive the tree.
+        if done_root(ident) is None:
+            raise OSError(".claude/done resolves outside the repository")
+        if audit is not None:
+            audit["created"] = created
+        with open(os.path.join(stage, BOOTSTRAP_MARKER), "w", encoding="utf-8") as f:
+            json.dump(_marker_body(audit), f, indent=2, sort_keys=True)
+        if audit is not None:
+            _append_audit(log, audit)
+            audited = True
+        os.rename(stage, root)
+        stage = None
+    except OSError as e:
+        if stage:
+            shutil.rmtree(stage, ignore_errors=True)
+        if made_parent:
+            try:
+                os.rmdir(parent)
+            except OSError:
+                pass
+        if audited:
+            _audit_aborted(log, ident, e)
+        return {"error": "bootstrap failed and nothing was created: %s" % e}, 1
+    out = {"schema": SCHEMA, "git_root": ident["git_root"], "created": created}
+    if audit is not None:
+        out["bootstrap_audit"] = log
+    return out, 0
 
 
 # ---------------------------------------------------------------------- work ops
 # The operations /done documents. Each one measures; none of them persuades.
-# Every write lands under .claude/done, which preflight permits unconditionally,
-# so the loop can build its own contract without ever needing the gate open.
+# Contracts are authored under .claude/done; mutable evidence is stored in the
+# native Git worktree directory, so verification never edits tracked bookkeeping.
 
 def _write_json(path, obj):
     """Atomic replace. Truncate-in-place lost every branch binding in ACTIVE.json
@@ -938,9 +1453,205 @@ def identity_key(ident):
     return "%s@%s" % (ident.get("branch"), os.path.realpath(ident.get("git_dir") or ""))
 
 
+def _runtime_binding(wdir):
+    """Native Git worktree storage; tracked legacy bookkeeping is never imported."""
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(wdir))))
+    rc, git_dir = git(["rev-parse", "--absolute-git-dir"], repo)
+    rc_branch, branch = git(["rev-parse", "--abbrev-ref", "HEAD"], repo)
+    contract = _read_json(os.path.join(wdir, "contract.json"))
+    if rc or rc_branch or not os.path.isabs(git_dir) or not contract:
+        raise ValueError("cannot measure runtime worktree/contract identity")
+    return {"work_id": os.path.basename(wdir), "contract_digest": digest(contract),
+            "identity_key": identity_key({"branch": branch, "git_dir": git_dir}),
+            "git_dir": os.path.realpath(git_dir)}
+
+
+def _runtime_dir(wdir):
+    binding = _runtime_binding(wdir)
+    directory = os.path.join(binding["git_dir"], "donectl-runtime", binding["work_id"],
+                             binding["contract_digest"])
+    if os.path.commonpath([binding["git_dir"], os.path.realpath(directory)]) != binding["git_dir"]:
+        raise ValueError("runtime storage escapes the native Git worktree directory")
+    return directory
+
+
+def _state_path(wdir):
+    return os.path.join(_runtime_dir(wdir), "state.json")
+
+
+def _proof_problem(state, contract):
+    # Validate structure before readers can slice a revision or dereference a
+    # last_verify, including NOT_RUN/withdrawn records. A hash is not a schema.
+    for key in ("criterion_evidence", "verification_status", "delivery_status"):
+        if key in state and not isinstance(state[key], str):
+            return "runtime state has malformed " + key
+    last = state.get("last_verify")
+    if last is not None and not isinstance(last, dict):
+        return "runtime proof has malformed last verification"
+    for head in (state.get("verified_head"), (last or {}).get("head")):
+        if head is not None and (not isinstance(head, str) or
+                                 not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", head)):
+            return "runtime proof has a malformed full revision"
+    matrix = (last or {}).get("matrix")
+    if matrix is not None and (not isinstance(matrix, list) or
+                               any(not isinstance(item, dict) for item in matrix)):
+        return "runtime proof has a malformed evidence matrix"
+    if state.get("verification_status") != "PASS":
+        return None
+    if not isinstance(last, dict) or not isinstance(matrix, list):
+        return "runtime proof has no complete verification matrix"
+    if state.get("criterion_evidence") != "PROVEN" or last.get("blockers"):
+        return "runtime PASS contradicts its evidence or blockers"
+    if not state.get("verified_head") or last.get("head") != state["verified_head"]:
+        return "runtime proof has no matching revision"
+    criteria = contract.get("criteria") or []
+    if not isinstance(criteria, list) or any(not isinstance(c, dict) for c in criteria):
+        return "runtime proof has no agreed criteria"
+    expected = {c.get("id"): c for c in criteria if isinstance(c.get("id"), str)}
+    ids = [item.get("id") for item in matrix]
+    if (len(expected) != len(criteria) or any(not isinstance(cid, str) for cid in ids)
+            or len(set(ids)) != len(ids) or set(ids) != set(expected)):
+        return "runtime proof has missing, duplicate or alien criterion rows"
+    if not any(bool(c.get("required", True)) for c in criteria):
+        return "runtime proof has no required evidence"
+    for item in matrix:
+        criterion = expected[item["id"]]
+        required = bool(criterion.get("required", True))
+        if item.get("required") is not required:
+            return "runtime proof changed a criterion's required flag"
+        if required and item.get("evidence") != "PROVEN":
+            return "runtime proof contains unproven required evidence"
+        if item.get("evidence") == "PROVEN":
+            recipe = criterion.get("recipe") or ""
+            if (not isinstance(recipe, str) or not recipe.strip() or
+                    item.get("recipe") != recipe.strip() or
+                    type(item.get("exit_code")) is not int or item["exit_code"] != 0):
+                return "runtime proof contradicts the agreed recipe or exit code"
+        if item.get("evidence") == "PROVEN" or item.get("output_log"):
+            try:
+                with open(item["output_log"], "rb") as fh:
+                    if sha256_bytes(fh.read()) != item.get("output_digest"):
+                        return "runtime output log digest mismatch"
+            except (OSError, KeyError, TypeError):
+                return "runtime output log is unavailable"
+    return None
+
+
+def _read_state(wdir):
+    try:
+        path = _state_path(wdir)
+        if not os.path.lexists(path):
+            directory = os.path.dirname(path)
+            latest = os.path.join(os.path.dirname(directory), "latest.json")
+            if (os.path.lexists(latest) or os.path.lexists(os.path.join(directory, "records"))
+                    or (os.path.lexists(directory) and not os.path.isdir(directory))):
+                raise ValueError("published runtime state pointer is unavailable")
+            return {}
+        pointer = _read_json(path)
+        if not isinstance(pointer, dict):
+            raise ValueError("runtime state pointer is unreadable")
+        # One latest pointer spans every contract version for this work item.
+        # Restoring old contract bytes must not select an earlier withdrawn PASS.
+        latest = _read_json(os.path.join(os.path.dirname(os.path.dirname(path)), "latest.json"))
+        if latest != pointer or pointer.get("contract_digest") != _runtime_binding(wdir)["contract_digest"]:
+            raise ValueError("runtime proof was superseded or its latest pointer is unavailable")
+        record_id = pointer.get("record_digest")
+        if not isinstance(record_id, str) or not re.fullmatch(r"[0-9a-f]{64}", record_id):
+            raise ValueError("runtime record reference is invalid")
+        record = _read_json(os.path.join(os.path.dirname(path), "records", record_id + ".json"))
+        if not isinstance(record, dict) or digest(record) != record_id:
+            raise ValueError("runtime record is absent or its digest differs")
+        if record.get("binding") != _runtime_binding(wdir) or not isinstance(record.get("state"), dict):
+            raise ValueError("runtime record identity differs")
+        state = record["state"]
+        problem = _proof_problem(state, _read_json(os.path.join(wdir, "contract.json")) or {})
+        if problem:
+            raise ValueError(problem)
+        return state
+    except (OSError, ValueError, TypeError) as exc:
+        return dict(_fresh_state(), runtime_error=str(exc))
+
+
+def _write_state(wdir, state):
+    """Publish an immutable record before atomically advancing its latest pointer."""
+    import tempfile
+    directory = _runtime_dir(wdir)
+    records = os.path.join(directory, "records")
+    os.makedirs(records, exist_ok=True)
+    state = {key: value for key, value in state.items() if key != "runtime_error"}
+    record = {"schema": SCHEMA, "binding": _runtime_binding(wdir), "state": state,
+              "nonce": os.urandom(16).hex()}
+    record_id = digest(record)
+    record_path = os.path.join(records, record_id + ".json")
+    data = json.dumps(record, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    try:
+        with open(record_path, "xb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except FileExistsError:
+        with open(record_path, "rb") as fh:
+            if fh.read() != data:
+                raise ValueError("immutable runtime record differs; refusing overwrite")
+    pointer = {"schema": SCHEMA, "record_digest": record_id,
+               "contract_digest": record["binding"]["contract_digest"]}
+    for path in (os.path.join(directory, "state.json"),
+                 os.path.join(os.path.dirname(directory), "latest.json")):
+        fd, temporary = tempfile.mkstemp(prefix=".state-", dir=os.path.dirname(path))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(pointer, fh)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+
 DEFAULT_CRITERION_TIMEOUT = 900
 MAX_CRITERION_TIMEOUT = 7200
 REPORT_TAIL = 4000  # 400 lost the one line that named a surviving mutant (02/10/2026)
+
+# THE CRITERION TIMER STARTS WHEN THE HEAVY LOCK IS HELD, NOT WHEN THE QUEUE IS JOINED.
+# UNI-3542, seen three times on 23/11/2026 (RA-8109 C4, RA-8608 C1 and C2): recipes were
+# written `/usr/bin/lockf <ra-heavy.lock> /usr/bin/timeout N cmd`, so the criterion's own
+# time limit wrapped lockf and the time spent queued behind 10-19 other jobs counted
+# against the check. It hit its limit before it started and read FAILED, exit 124, on
+# correct code.
+#
+# A criterion now says which shared lock it needs: `"lock": "<absolute path>"`. verify
+# takes that lock through heavy_lock.py (the one shared first-come-first-served queue;
+# call it, never copy it), starts the criterion timer only once it is held, and then runs
+# the recipe EXACTLY as written. No recipe is ever parsed or rewritten. (A first design
+# recognised a `/usr/bin/lockf` prefix inside the recipe and ran the rest itself; three
+# review rounds each found a recipe shape where that gave a different result from bare
+# lockf, so a failing recipe read PROVEN. Founder ruling 24/11/2026: an explicit field.)
+# If the lock is not held within the wait cap, or cannot be taken at all, the recipe did
+# not run: UNPROVEN, never FAILED and never PROVEN. A criterion with no lock field runs as
+# it always has.
+LOCK_WAIT_ENV = "DONECTL_LOCK_WAIT_S"
+DEFAULT_LOCK_WAIT = 14400  # 4 h: the worst queue seen was 9 h, under bare unordered lockf
+
+
+def _load_heavy_lock():
+    try:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "heavy_lock.py")
+        spec = importlib.util.spec_from_file_location("heavy_lock", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod if mod.available() else None
+    except Exception:  # noqa: BLE001 - no helper: recipes run as written, the old behaviour
+        return None
+
+
+def _lock_wait_cap():
+    try:
+        v = int(os.environ.get(LOCK_WAIT_ENV, DEFAULT_LOCK_WAIT))
+        return v if v >= 0 else DEFAULT_LOCK_WAIT
+    except ValueError:
+        return DEFAULT_LOCK_WAIT
 
 
 def _guid_bytes(d1: int, d2: int, d3: int, tail: bytes) -> bytes:
@@ -1161,8 +1872,15 @@ def _run(cmd, cwd=None, timeout=900):
         # safe is the POSITION: LAST, after every system directory, so a file dropped
         # in either can never answer for cmd, where or any other system tool.
         # test_recipe_path_hardening.py asserts that ordering, not merely membership.
-        _node_dirs = [r"C:\Program Files\nodejs", r"C:\nvm\nodejs"]
-        env["PATH"] = ";".join([env["PATH"]] + [d for d in _node_dirs if os.path.isdir(d)])
+        # AND GIT, THE SAME GAP ONE TOOL OVER. Found 07/12/2026 on CARSI work
+        # w_decea2860352: the course-tool suite spawns git, so every such test died with
+        # "spawnSync git ENOENT" and four criteria read FAILED for a tooling reason while
+        # the same suite passed 114 of 115 (1 skip) in a normal shell. Same rule: one fixed
+        # location, Git for Windows' own Git\cmd, appended after node and only when
+        # present. Not Git\bin or Git\usr\bin: those carry bash, sh, find and sort.
+        _tool_dirs = [r"C:\Program Files\nodejs", r"C:\nvm\nodejs",
+                      r"C:\Program Files\Git\cmd"]
+        env["PATH"] = ";".join([env["PATH"]] + [d for d in _tool_dirs if os.path.isdir(d)])
         # CMD SEARCHES THE CURRENT DIRECTORY FIRST. P1 at c6d5f40c: every recipe is an
         # opaque string run with shell=True and cwd set to the REVIEWED REPOSITORY, so a
         # committed `python3.cmd` in the repo root would win before any fixed system
@@ -1214,15 +1932,18 @@ def _require_tree(cwd=None):
     root = done_root(ident)
     if not root or not os.path.isdir(root):
         return None, None, ({"error": "no .claude/done tree at the root; run `init` first"}, 1)
+    ok, why = tree_authority(ident, root)
+    if ok is not True:
+        return None, None, ({"error": why}, 2)
     return ident, root, None
 
 
 def _withdraw(wdir, vstatus="NOT_RUN", cev="UNPROVEN"):
     """Newer evidence says the last proof may not hold: drop it. Only a full verify restores PASS."""
-    state = _read_json(os.path.join(wdir, "state.json")) or _fresh_state()
+    state = _read_state(wdir) or _fresh_state()
     state.update({"verification_status": vstatus, "criterion_evidence": cev,
                   "verified_head": None, "updated_at_utc": utc()})
-    _write_json(os.path.join(wdir, "state.json"), state)
+    _write_state(wdir, state)
     return state
 
 
@@ -1254,34 +1975,144 @@ def _product_dirt(ident):
     return 1
 
 
+class ActiveConflict(Exception):
+    """This identity's active contract cannot be named with certainty. Fails closed.
+
+    `heads` lists the unsuperseded contracts when that is the cause, so `revise` can
+    supersede all of them; it is empty when a contract could not be read or a
+    supersede chain loops, which no automatic step may settle."""
+
+    def __init__(self, message, heads=()):
+        super().__init__(message)
+        self.heads = list(heads)
+
+
+def _is_link(path):
+    """A symlink (dangling or not) or a Windows junction. Either can point a work item
+    anywhere, so the resolver never follows one."""
+    if os.path.islink(path):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12+
+    return bool(isjunction and isjunction(path))
+
+
+def _supersedes_ids(contract):
+    s = contract.get("supersedes")
+    return [x for x in (s if isinstance(s, list) else [s]) if isinstance(x, str) and x]
+
+
 def _active_work(root, ident):
-    active = _read_json(os.path.join(root, "ACTIVE.json")) or {}
-    # No `default` fallback. It was a cross-identity authorisation bug: a contract
-    # locked on branch A resolved for branch B, whose bytes and digest matched, so
-    # B read as LOCKED and the gate opened for a branch that never agreed a finish
-    # line. A miss must be ABSENT, which fails closed.
-    return active.get("by_identity", {}).get(identity_key(ident))
+    """The active work id for this identity, read from the contracts themselves.
+
+    ACTIVE.json used to be the source of truth. Its keys are machine paths, so two open
+    branches of one repository always conflicted on it, and a lost file read as ABSENT
+    while a contract was still locked on disk (UNI-3416). Every contract records its
+    identity_key and the work id it supersedes, so the contracts say which is active:
+    the one contract whose identity_key is this identity's and that no other contract
+    of this identity supersedes.
+
+    None when no contract is this identity's: ABSENT, which fails closed. There is no
+    fallback to any other identity's contract. The old ACTIVE.json `default` was one:
+    a contract locked on branch A resolved for branch B, whose bytes and digest
+    matched, so B read as LOCKED and the gate opened for a branch that never agreed a
+    finish line. ACTIVE.json is now only a cache and is never read here.
+
+    Raises ActiveConflict when the answer is not certain: several unsuperseded
+    contracts, a supersede loop, or any contract.json that cannot be read or is filed
+    under another work id. An unreadable contract fails closed for every identity,
+    because it may be this identity's newest one, and resolving around it could pick
+    a lock it superseded."""
+    key = identity_key(ident)
+    work = os.path.join(root, "work")
+    try:
+        names = sorted(os.listdir(work))
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise ActiveConflict("cannot list %s (%s); refusing to guess the active contract"
+                             % (work, type(e).__name__))
+    claims, superseded, legacy_superseded, unreadable = [], set(), set(), []
+    for name in names:
+        wdir = os.path.join(work, name)
+        cpath = os.path.join(wdir, "contract.json")
+        # Links first, before anything is skipped (review of f1e5903d, P1): a DANGLING
+        # link at work/<id> has no contract.json behind it, so an existence test skipped
+        # it and an older lock stayed authorised. Any link or junction is unreadable.
+        if _is_link(wdir) or _is_link(cpath):
+            unreadable.append("%s (symlink or junction)" % name)
+            continue
+        if not os.path.lexists(cpath):
+            continue  # an empty or stray entry claims no identity
+        contract = _read_json(cpath)
+        if not isinstance(contract, dict):
+            unreadable.append("%s (contract.json does not parse)" % name)
+            continue
+        if not contract.get("identity_key"):
+            # A hand-written legacy contract names no identity, so it is never resolved.
+            # Its supersede links still count: one may have replaced a keyed contract,
+            # and ignoring the link would revive that older lock. Counting it can only
+            # hide a contract (ABSENT), never expose one.
+            legacy_superseded.update(_supersedes_ids(contract))
+            continue
+        if contract.get("identity_key") != key:
+            continue
+        if contract.get("work_id") != name:
+            unreadable.append("%s (its contract.json names work id %r)"
+                              % (name, contract.get("work_id")))
+            continue
+        claims.append(name)
+        superseded.update(_supersedes_ids(contract))
+    if unreadable:
+        raise ActiveConflict(
+            "cannot read every contract under .claude/done/work, so the active one is not "
+            "certain: %s - repair or remove it; nothing is resolved around it"
+            % ", ".join(unreadable))
+    if not claims:
+        return None
+    own_heads = [w for w in claims if w not in superseded]
+    heads = [w for w in own_heads if w not in legacy_superseded]
+    if len(heads) == 1:
+        return heads[0]
+    if not heads and own_heads:
+        return None  # a legacy contract replaced it: ABSENT, and a fresh `start` recovers
+    if not heads:
+        raise ActiveConflict(
+            "the contracts for %s supersede each other in a loop (%s); none is active"
+            % (key, ", ".join(claims)))
+    raise ActiveConflict(
+        "%d contracts for %s are each unsuperseded (%s); which finish line holds is "
+        "not certain - `revise \"<goal>\"` opens one new contract that supersedes them all"
+        % (len(heads), key, ", ".join(heads)), heads=heads)
+
+
+def _active_or_error(root, ident):
+    """(work_id or None, None) or (None, (error, rc)) for commands that act on it."""
+    try:
+        return _active_work(root, ident), None
+    except ActiveConflict as e:
+        return None, ({"error": str(e), "contract_status": "CONFLICTED"}, 1)
 
 
 def _work_dir(root, work_id):
     return os.path.join(root, "work", work_id)
 
 
-def _bind_active(root, ident, work_id):
+def _read_active_cache(root):
+    """ACTIVE.json as a dict, a fresh one when absent; refuses when it will not parse.
+
+    It is a cache now (estate-tidy/move_worktrees.py still reads its presence), but an
+    unparseable one is still never overwritten: rebuilding it blank once silently
+    deleted every other branch's and worktree's binding."""
     active_path = os.path.join(root, "ACTIVE.json")
     active = _read_json(active_path)
     if active is None:
         if os.path.exists(active_path):
-            # It exists and would not parse. Rebuilding it blank here silently
-            # deleted every other branch's and worktree's binding.
             raise SystemExit(json.dumps(
                 {"error": "ACTIVE.json exists but does not parse; refusing to "
                           "overwrite it and lose every binding it holds",
                  "path": active_path}, indent=2))
         active = {"schema": SCHEMA, "by_identity": {}}
-    active.setdefault("by_identity", {})[identity_key(ident)] = work_id
-    active.pop("default", None)
-    _write_json(os.path.join(root, "ACTIVE.json"), active)
+    return active
 
 
 def _fresh_state():
@@ -1292,9 +2123,13 @@ def _fresh_state():
 
 def _new_work(root, ident, goal, supersedes=None, version=1):
     key = identity_key(ident)
-    work_id = "w_" + digest({"goal": goal, "key": key, "at": utc(), "v": version})[:12]
+    _read_active_cache(root)  # refuse BEFORE writing a contract, never after
+    # The nonce: goal + key + a one-second clock made the same id for two starts in one
+    # second, and the second contract then superseded itself, a loop that reads CONFLICTED.
+    work_id = "w_" + digest({"goal": goal, "key": key, "at": utc(), "v": version,
+                             "n": os.urandom(8).hex()})[:12]
     wdir = _work_dir(root, work_id)
-    os.makedirs(wdir, exist_ok=True)
+    os.makedirs(wdir)
     contract = {
         "schema": SCHEMA, "work_id": work_id, "version": version,
         "supersedes": supersedes, "goal": goal.strip(), "created_at_utc": utc(),
@@ -1304,8 +2139,6 @@ def _new_work(root, ident, goal, supersedes=None, version=1):
         "criteria": [],
     }
     _write_json(os.path.join(wdir, "contract.json"), contract)
-    _write_json(os.path.join(wdir, "state.json"), _fresh_state())
-    _bind_active(root, ident, work_id)
     return work_id, wdir, contract
 
 
@@ -1322,9 +2155,11 @@ def start(goal, cwd=None):
     if not goal or not goal.strip():
         return {"error": 'a goal is required: start "<what done means>"'}, 2
 
-    existing = _active_work(root, ident)
+    existing, err = _active_or_error(root, ident)
+    if err:
+        return err
     if existing:
-        if _read_json(os.path.join(_work_dir(root, existing), "lock.json")):
+        if _read_lock(_work_dir(root, existing))[0]:
             return {"error": "work item %s is already LOCKED for this identity; "
                              "use `revise` to supersede it - a locked contract is never edited"
                              % existing, "work_id": existing}, 1
@@ -1353,6 +2188,23 @@ def _c_text(c):
     return (c.get("statement") or c.get("text") or "").strip()
 
 
+_NO_LOCK = object()
+
+
+def _c_lock(c):
+    """The criterion's shared lock path; None = no lock asked for; _NO_LOCK = invalid.
+
+    An absolute, already-normal path (no `..`, `.`, `//` or trailing slash), so the file
+    verify locks is the file every other caller of that path locks."""
+    if "lock" not in c:
+        return None
+    v = c.get("lock")
+    if (not isinstance(v, str) or not v or not os.path.isabs(v) or "\0" in v
+            or v != os.path.normpath(v) or v.startswith("//")):
+        return _NO_LOCK
+    return v
+
+
 def _c_timeout(c):
     """Seconds a recipe may run: the contract's own `timeout`, else the default. None = invalid."""
     t = c.get("timeout", DEFAULT_CRITERION_TIMEOUT)
@@ -1371,8 +2223,16 @@ def _evidence_log(work_id, head, cid, out):
     try:
         os.makedirs(d, exist_ok=True)
         p = os.path.join(d, safe + ".log")
-        with open(p, "w", encoding="utf-8", errors="replace") as fh:
-            fh.write(out)
+        data = out.encode("utf-8", "replace")
+        try:
+            with open(p, "xb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+        except FileExistsError:
+            with open(p, "rb") as fh:
+                if fh.read() != data:
+                    return None  # Never overwrite a corrupted immutable receipt.
         return p
     except OSError:
         return None
@@ -1470,7 +2330,9 @@ def _lock(cwd=None):
     ident, root, err = _require_tree(cwd)
     if err:
         return err
-    work_id = _active_work(root, ident)
+    work_id, err = _active_or_error(root, ident)
+    if err:
+        return err
     if not work_id:
         return {"error": 'no active work item; run start "<goal>" first'}, 1
     wdir = _work_dir(root, work_id)
@@ -1478,8 +2340,12 @@ def _lock(cwd=None):
     if not contract:
         return {"error": "work item %s has no contract.json" % work_id}, 1
 
-    existing = _read_json(os.path.join(wdir, "lock.json"))
-    if existing:
+    present, existing = _read_lock(wdir)
+    if present:   # presence decides, never truthiness: an empty {} lock was overwritten (r3)
+        if existing is None:
+            return {"error": "lock.json for work item %s is present but unreadable; `lock` "
+                             "never overwrites a lock - use `revise` to open a new version"
+                             % work_id, "work_id": work_id}, 1
         if existing.get("contract_digest") == digest(contract):
             # Same contract bytes, but the verifier it runs may have moved since: saying
             # "nothing to do" here would bless the edit by omission.
@@ -1510,6 +2376,10 @@ def _lock(cwd=None):
     if bad:
         return {"error": "a criterion timeout must be a whole number of seconds, 1-%d"
                          % MAX_CRITERION_TIMEOUT, "work_id": work_id, "criteria_bad_timeout": bad}, 2
+    bad = [c.get("id") or "<no id>" for c in criteria if _c_lock(c) is _NO_LOCK]
+    if bad:
+        return {"error": "a criterion lock must be an absolute, normalised file path",
+                "work_id": work_id, "criteria_bad_lock": bad}, 2
     ids = [c.get("id") for c in criteria]
     if len(set(ids)) != len(ids):
         return {"error": "criterion ids must be unique; evidence is keyed by id",
@@ -1556,6 +2426,8 @@ def _criteria_problems(criteria):
         if _c_timeout(c) is None:
             return "criterion %s: timeout must be a whole number of seconds, 1-%d" % (
                 cid, MAX_CRITERION_TIMEOUT)
+        if _c_lock(c) is _NO_LOCK:
+            return "criterion %s: lock must be an absolute, normalised file path" % cid
     ids = [c["id"] for c in criteria]
     if len(set(ids)) != len(ids):
         return "criterion ids must be unique; evidence is keyed by id"
@@ -1567,7 +2439,9 @@ def _draft_contract(cwd=None):
     ident, root, err = _require_tree(cwd)
     if err:
         return None, None, err
-    work_id = _active_work(root, ident)
+    work_id, err = _active_or_error(root, ident)
+    if err:
+        return None, None, err
     if not work_id:
         return None, None, ({"error": 'no active work item; run start "<goal>" first'}, 1)
     import re
@@ -1582,7 +2456,7 @@ def _draft_contract(cwd=None):
             or os.path.realpath(wdir) != expected):
         return None, None, ({"error": "work item %s resolves outside the done tree; refusing "
                                       "to write" % work_id}, 1)
-    if os.path.lexists(os.path.join(wdir, "lock.json")):   # present at all = locked (r2)
+    if _read_lock(wdir)[0]:   # present at all = locked (r2)
         return None, None, ({"error": "work item %s is LOCKED; a locked contract is never "
                                       "edited - use `revise` to open a new version" % work_id,
                              "work_id": work_id}, 1)
@@ -1627,17 +2501,19 @@ def _save_criteria(wdir, contract, criteria):
             "next": "add more criteria, or run `lock`"}, 0
 
 
-def criteria_add(cid, text, recipe, timeout=None, replace=False, cwd=None):
+def criteria_add(cid, text, recipe, timeout=None, replace=False, cwd=None, lock=None):
     return _under_contract_lock(_criteria_add, cid, text, recipe, timeout=timeout,
-                                replace=replace, cwd=cwd)
+                                replace=replace, cwd=cwd, lock=lock)
 
 
-def _criteria_add(cid, text, recipe, timeout=None, replace=False, cwd=None):
+def _criteria_add(cid, text, recipe, timeout=None, replace=False, cwd=None, lock=None):
     crit = {"id": (cid or "").strip(), "text": (text or "").strip(), "recipe": (recipe or "").strip()}
     if not crit["id"] or not crit["text"] or not crit["recipe"]:
         return {"error": "criteria put needs --id, --text and --recipe, all non-empty"}, 2
     if timeout is not None:
         crit["timeout"] = timeout
+    if lock is not None:
+        crit["lock"] = lock
     wdir, contract, err = _draft_contract(cwd)
     if err:
         return err
@@ -1693,9 +2569,10 @@ def _authoring_cli(argv):
             p.add_argument("--text", required=True)
             p.add_argument("--recipe", required=True)
             p.add_argument("--timeout", type=int)
+            p.add_argument("--lock")
             p.add_argument("--replace", action="store_true")
             a = p.parse_args(rest)
-            return criteria_add(a.id, a.text, a.recipe, a.timeout, a.replace)
+            return criteria_add(a.id, a.text, a.recipe, a.timeout, a.replace, lock=a.lock)
         if noun == "contract" and verb == "set":
             p = _P(prog="donectl contract set", add_help=False)
             p.add_argument("--from", dest="src", required=True)
@@ -1720,6 +2597,9 @@ def verify(cwd=None, only=None):
                 "blockers": ["another verify of this work item is running; nothing was run"]}, 1
     try:
         return _verify(cwd, only)
+    except (OSError, ValueError) as exc:
+        return {"schema": SCHEMA, "work_id": work_id, "verification_status": "BLOCKED",
+                "criterion_evidence": "UNPROVEN", "blockers": ["runtime persistence failed: " + str(exc)]}, 1
     finally:
         if lock is not True:
             lock.close()
@@ -1767,6 +2647,10 @@ def _verify(cwd=None, only=None):
                     "known": sorted(k for k in known if k)}, 2
         criteria = [c for c in criteria if c.get("id") in only]
 
+    # Withdraw durably before executing new evidence. If persistence fails, nothing
+    # runs and an older PASS cannot survive a later failed/aborted criterion.
+    previous_state = _read_state(wdir) or _fresh_state()
+    _withdraw(wdir)
     matrix = []
     for c in criteria:
         cid = c.get("id") or "<no id>"
@@ -1786,15 +2670,65 @@ def _verify(cwd=None, only=None):
                            "exit_code": 2, "reason": "invalid timeout %r in the locked contract; "
                            "revise it (1-%d s)" % (c.get("timeout"), MAX_CRITERION_TIMEOUT)})
             continue
-        started = time.monotonic()
-        rc, out = _run(recipe, cwd=ident.get("git_root"), timeout=_c_timeout(c))
-        matrix.append({"id": cid, "required": required,
-                       "evidence": "PROVEN" if rc == 0 else "FAILED",
-                       "recipe": recipe, "exit_code": rc, "timeout_s": _c_timeout(c),
-                       "duration_s": round(time.monotonic() - started, 1),
-                       "output_digest": sha256_bytes(out.encode("utf-8", "replace")),
-                       "output_log": _evidence_log(work_id, head, cid, out),
-                       "output_tail": out[-REPORT_TAIL:]})
+        held, lock_info = None, {}
+        lock_path = _c_lock(c)
+        if lock_path is _NO_LOCK:  # a contract locked by an older donectl
+            matrix.append({"id": cid, "required": required, "evidence": "UNPROVEN",
+                           "result": "DID_NOT_RUN_LOCK_ERROR", "recipe": recipe,
+                           "reason": "did not run: invalid lock %r in the locked contract; "
+                                     "revise it" % (c.get("lock"),)})
+            continue
+        if lock_path is not None:
+            cap = _lock_wait_cap()
+
+            def _pos(p, n, _cid=cid, _lp=lock_path):  # stderr: stdout is the JSON report
+                sys.stderr.write("donectl: %s waiting for %s: position %d of %d\n"
+                                 % (_cid, _lp, p, n))
+                sys.stderr.flush()
+            t0 = time.monotonic()
+            hl = _load_heavy_lock()
+            err = None
+            if hl is None:
+                err = "heavy_lock.py is unavailable here (it needs fcntl.flock)"
+            else:
+                try:
+                    held = hl.acquire(lock_path, wait_s=cap, on_position=_pos,
+                                      label="donectl verify %s %s" % (work_id, cid))
+                except Exception as e:  # noqa: BLE001 - the lock could not be taken at all
+                    err = "%s: %s" % (type(e).__name__, e)
+            lock_info = {"lock": lock_path, "lock_wait_s": round(time.monotonic() - t0, 1)}
+            if err is not None:
+                matrix.append(dict({"id": cid, "required": required, "evidence": "UNPROVEN",
+                                    "result": "DID_NOT_RUN_LOCK_ERROR", "recipe": recipe,
+                                    "reason": "did not run: the lock %s could not be taken "
+                                              "(%s); the recipe never started" % (lock_path, err)},
+                                   **lock_info))
+                continue
+            if held is None:
+                matrix.append(dict({"id": cid, "required": required, "evidence": "UNPROVEN",
+                                    "result": "DID_NOT_RUN_LOCK_WAIT", "recipe": recipe,
+                                    "timeout_s": _c_timeout(c), "lock_wait_cap_s": cap,
+                                    "reason": "did not run: lock wait - %s was still held "
+                                              "after %ss in the queue; the recipe never "
+                                              "started, so this is neither a pass nor a "
+                                              "code failure" % (lock_path, cap)}, **lock_info))
+                continue
+            lock_info["lock_queue_position"] = held.entry_position
+        try:
+            started = time.monotonic()  # after the lock: queue time is not the check's time
+            rc, out = _run(recipe, cwd=ident.get("git_root"), timeout=_c_timeout(c))
+            duration = round(time.monotonic() - started, 1)
+        finally:
+            if held is not None:
+                held.release()
+        output_log = _evidence_log(work_id, head, cid, out)
+        matrix.append(dict({"id": cid, "required": required,
+                            "evidence": ("PROVEN" if output_log else "UNPROVEN") if rc == 0 else "FAILED",
+                            "recipe": recipe, "exit_code": rc, "timeout_s": _c_timeout(c),
+                            "duration_s": duration,
+                            "output_digest": sha256_bytes(out.encode("utf-8", "replace")),
+                            "output_log": output_log,
+                            "output_tail": out[-REPORT_TAIL:]}, **lock_info))
 
     # The tree must be the one measured at the start: a commit (autogit) or an edit
     # landing mid-run means later recipes measured something the verdict does not bind to.
@@ -1802,24 +2736,31 @@ def _verify(cwd=None, only=None):
     moved = after.get("head") != head or _product_dirt(after) != 0
     # A recipe that rewrote a pinned file (its own script included) measured bytes the lock
     # never agreed. status() catches it on the next read; this catches it in THIS verdict.
-    lock_rec = _read_json(os.path.join(wdir, "lock.json")) or {}
+    lock_rec = _read_lock(wdir)[1] or {}
     pins_moved = bool(lock_rec.get("recipe_pins") is not None and
                       _pin_problem(lock_rec, recipe_pins(root, wdir, contract)))
     moved = moved or pins_moved
 
     if only:
-        state = _read_json(os.path.join(wdir, "state.json")) or _fresh_state()
+        state = _read_state(wdir) or _fresh_state()
         state["last_partial"] = {"head": head, "at_utc": utc(), "ids": list(only), "matrix": matrix,
                                  "tree_moved": moved}
         ok = not moved and all(m["evidence"] == "PROVEN" for m in matrix)
-        _write_json(os.path.join(wdir, "state.json"), state)
+        if ok:
+            # A successful diagnostic subset may retain an intact earlier full proof.
+            partial = state["last_partial"]
+            state = dict(previous_state, last_partial=partial)
+        _write_state(wdir, state)
         if not ok:  # newer evidence contradicts any earlier PASS: withdraw it until a full verify
             failed = any(m["evidence"] == "FAILED" and m["required"] for m in matrix)
             _withdraw(wdir, "FAIL" if failed else "NOT_RUN", "FAILED" if failed else "UNPROVEN")
         return {"schema": SCHEMA, "work_id": work_id, "observed_at_utc": utc(), "head": head,
                 "verification_status": "PARTIAL",
                 "note": "a subset run proves nothing about Done; run `verify` with no ids for that",
-                "subset_result": "PROVEN" if ok else "FAILED", "tree_moved": moved,
+                "subset_result": ("PROVEN" if ok else
+                                  "FAILED" if any(m["evidence"] == "FAILED" for m in matrix) or moved
+                                  else "NOT_RUN"),
+                "tree_moved": moved,
                 "matrix": matrix}, (0 if ok else 1)
 
     required = [m for m in matrix if m["required"]]
@@ -1831,7 +2772,18 @@ def _verify(cwd=None, only=None):
         vstatus, cev = "FAIL", "FAILED"
     elif any(m["evidence"] == "UNPROVEN" for m in required):
         vstatus, cev = "BLOCKED", "UNPROVEN"
-        blockers.append("a required criterion has no recipe")
+        waited = [m["id"] for m in required if m.get("result") == "DID_NOT_RUN_LOCK_WAIT"]
+        if waited:
+            blockers.append("did not run: lock wait (%s) - the heavy lock was not free within "
+                            "the wait cap (%s); rerun verify when the queue is shorter"
+                            % (", ".join(waited), LOCK_WAIT_ENV))
+        lockerr = [m["id"] for m in required if m.get("result") == "DID_NOT_RUN_LOCK_ERROR"]
+        if lockerr:
+            blockers.append("did not run: lock error (%s) - the criterion's lock could not "
+                            "be taken; see each reason" % ", ".join(lockerr))
+            waited = waited + lockerr
+        if len(waited) < sum(1 for m in required if m["evidence"] == "UNPROVEN"):
+            blockers.append("a required criterion has no recipe")
     else:
         vstatus, cev = "PASS", "PROVEN"
 
@@ -1847,13 +2799,18 @@ def _verify(cwd=None, only=None):
                         "evidence does not bind to one revision" % ((head or "?")[:9],
                                                                     (after.get("head") or "?")[:9]))
 
-    state = _read_json(os.path.join(wdir, "state.json")) or _fresh_state()
+    state = _read_state(wdir) or _fresh_state()
     state.update({"criterion_evidence": cev, "verification_status": vstatus,
                   "verified_head": head if not product_dirty else None,
                   "updated_at_utc": utc(),
                   "last_verify": {"head": head, "at_utc": utc(), "matrix": matrix,
                                   "blockers": blockers}})
-    _write_json(os.path.join(wdir, "state.json"), state)
+    problem = _proof_problem(state, contract)
+    if problem:
+        vstatus, cev = "BLOCKED", "UNPROVEN"
+        blockers.append(problem)
+        state.update(verification_status=vstatus, criterion_evidence=cev, verified_head=None)
+    _write_state(wdir, state)
 
     return {"schema": SCHEMA, "work_id": work_id, "observed_at_utc": utc(),
             "head": head, "verification_status": vstatus, "criterion_evidence": cev,
@@ -1865,7 +2822,9 @@ def refresh(cwd=None):
     ident, root, err = _require_tree(cwd)
     if err:
         return err
-    work_id = _active_work(root, ident)
+    work_id, err = _active_or_error(root, ident)
+    if err:
+        return err
     if not work_id:
         return {"error": "no active work item mapped to this branch/worktree"}, 1
     lock = _verify_lock(work_id)  # a refresh must not interleave with a verify (review r5)
@@ -1874,6 +2833,9 @@ def refresh(cwd=None):
                 "work_id": work_id}, 1
     try:
         return _refresh(cwd, ident, root, work_id)
+    except (OSError, ValueError) as exc:
+        return {"schema": SCHEMA, "work_id": work_id, "verification_status": "BLOCKED",
+                "criterion_evidence": "UNPROVEN", "error": "runtime refresh failed: " + str(exc)}, 1
     finally:
         if lock is not True:
             lock.close()
@@ -1881,7 +2843,7 @@ def refresh(cwd=None):
 
 def _refresh(cwd, ident, root, work_id):
     wdir = _work_dir(root, work_id)
-    state = _read_json(os.path.join(wdir, "state.json")) or _fresh_state()
+    state = _read_state(wdir) or _fresh_state()
     head = ident.get("head")
     stale = []
     if state.get("verified_head") and state["verified_head"] != head:
@@ -1895,7 +2857,7 @@ def _refresh(cwd, ident, root, work_id):
     if status(cwd)["contract_status"] != "LOCKED":
         stale.append("the contract is no longer LOCKED as agreed")
     state["updated_at_utc"] = utc()
-    _write_json(os.path.join(wdir, "state.json"), state)
+    _write_state(wdir, state)
     if pd or status(cwd)["contract_status"] != "LOCKED":
         _withdraw(wdir)
     return {"schema": SCHEMA, "work_id": work_id, "head": head,
@@ -1909,11 +2871,23 @@ def revise(goal, cwd=None):
         return err
     if not goal or not goal.strip():
         return {"error": 'a goal is required: revise "<what changed and what done now means>"'}, 2
-    prev = _active_work(root, ident)
+    try:
+        prev = _active_work(root, ident)
+        heads = [prev] if prev else []
+    except ActiveConflict as e:
+        if not e.heads:  # unreadable or looping: no automatic step may settle it
+            return {"error": str(e), "contract_status": "CONFLICTED"}, 1
+        # Several unsuperseded contracts: one new DRAFT supersedes them all. It opens
+        # nothing - it must still be authored and locked - so this cannot authorise.
+        heads = e.heads
+        prev = heads
     version = 1
-    if prev:
-        pc = _read_json(os.path.join(_work_dir(root, prev), "contract.json")) or {}
-        version = int(pc.get("version") or 1) + 1
+    for h in heads:
+        pc = _read_json(os.path.join(_work_dir(root, h), "contract.json")) or {}
+        try:
+            version = max(version, int(pc.get("version") or 1) + 1)
+        except (TypeError, ValueError):
+            version = max(version, 2)
     work_id, wdir, contract = _new_work(root, ident, goal, supersedes=prev, version=version)
     return {"schema": SCHEMA, "work_id": work_id, "contract_status": "DRAFT",
             "version": version, "supersedes": prev,
@@ -1932,13 +2906,23 @@ def note(text, cwd=None):
     ident, root, err = _require_tree(cwd)
     if err:
         return err
-    work_id = _active_work(root, ident)
+    work_id, err = _active_or_error(root, ident)
+    if err:
+        return err
     if not work_id:
         return {"error": "no active work item mapped to this branch/worktree"}, 1
     entry = {"at_utc": utc(), "head": ident.get("head"), "branch": ident.get("branch"),
              "dirty_count_product": ident.get("dirty_count_product"), "text": text.strip()}
-    with open(os.path.join(_work_dir(root, work_id), "notes.jsonl"), "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(entry, sort_keys=True) + "\n")
+    try:
+        directory = _runtime_dir(_work_dir(root, work_id))
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, "notes.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, sort_keys=True) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+    except (OSError, ValueError) as exc:
+        return {"schema": SCHEMA, "work_id": work_id, "verification_status": "BLOCKED",
+                "criterion_evidence": "UNPROVEN", "error": "runtime note failed: " + str(exc)}, 1
     return dict(entry, schema=SCHEMA, work_id=work_id), 0
 
 
@@ -1951,13 +2935,14 @@ def resume(cwd=None):
     work_id = st.get("work_id")
     last = None
     if work_id:
-        state = _read_json(os.path.join(_work_dir(root, work_id), "state.json")) or {}
+        state = _read_state(_work_dir(root, work_id)) or {}
         last = state.get("last_verify")
     _pd = _product_dirt(ident)
     # verified_head is withdrawn when newer evidence (a failing partial run) contradicts the last proof
     replayable = bool(last and last.get("head") == ident.get("head") and not _pd
                       and state.get("verified_head") == ident.get("head")
-                      and st.get("contract_status") == "LOCKED")
+                      and st.get("contract_status") == "LOCKED"
+                      and st.get("verification_status") == "PASS")
     return {"schema": SCHEMA, "observed_at_utc": utc(), "work_id": work_id,
             "state": st,
             "last_verify": last,
@@ -1980,7 +2965,7 @@ def explain(cwd=None):
                 "reasons": st["reasons"]}, 0
     wdir = _work_dir(root, work_id)
     contract = _read_json(os.path.join(wdir, "contract.json")) or {}
-    state = _read_json(os.path.join(wdir, "state.json")) or {}
+    state = _read_state(wdir) or {}
     criteria = contract.get("criteria") or []
 
     plain = ["Goal: %s" % (contract.get("goal") or "(none recorded)"),
@@ -2056,6 +3041,15 @@ def main(argv):
         print(__doc__)
         return 2
     cmd = argv[1]
+
+    if cmd == "init" and len(argv) > 2:
+        args = argv[2:]
+        if len(args) != 2 or args[0] != "--authorised-by":
+            print(json.dumps({"error": "usage: init [--authorised-by \"<who/ticket>\"]"}))
+            return 2
+        out, rc = init(authorised_by=args[1])
+        print(json.dumps(out, indent=2))
+        return rc
 
     if cmd == "verify" and len(argv) > 2:
         out, rc = verify(only=[a for a in argv[2:] if a])

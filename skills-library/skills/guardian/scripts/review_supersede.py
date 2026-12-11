@@ -7,7 +7,7 @@ rounds whose evidence a later head had already made stale. Nobody's job, so they
 
 Rule: cards are grouped by the rv-<stream>-<sha> worktree named as a word in claimed_by (never the
 note). Within a stream the newest card by `created` stands; every OLDER card still in `review`
-becomes `done` with superseded_by pointing at the newest. Only `created` ranks a round: `updated` is a
+becomes `superseded` with superseded_by pointing at the newest. Only `created` ranks a round: `updated` is a
 mutable edit time, and ranking by it closed the live round when an older card was edited (review of
 6e575cff). A stream with a missing, unparseable or naive `created`, a tie for newest, or a card whose
 id is not unique on the board is left alone (unknown is not stale). Cards with no rv- stream are never
@@ -109,12 +109,12 @@ def apply(d, now=None):
     pairs = _plan(d.get("jobs", []))
     for j, newest in pairs:  # mutate the planned objects themselves, never a re-lookup by id
         new = newest["id"]
-        j["status"] = "done"
+        j["status"] = "superseded"
         j["superseded_by"] = new
         j["updated"] = now
         # Its own field: overwriting an existing closed_note lost board content (review of 83b573c2).
         j["supersede_note"] = (f"Superseded by newer review round {new} of the same stream; this "
-                               "exact-SHA evidence is stale. Closed by guardian review_supersede.")
+                               "exact-SHA evidence is stale. Superseded by guardian review_supersede; no delivery completion is claimed.")
     if pairs:
         d["updated"] = now  # the board-level stamp every other guardian writer refreshes
     return [(j["id"], n["id"]) for j, n in pairs]
@@ -132,7 +132,7 @@ def main(argv=None):
         pairs = []
         jobs_lock.update_jobs(a.jobs, lambda d: bool(pairs.extend(apply(d)) or pairs))
     for old, new in pairs:
-        print(f"{'closed' if a.apply else 'would close'} {old} -> superseded_by {new}")
+        print(f"{'superseded' if a.apply else 'would supersede'} {old} -> superseded_by {new}")
     print(f"{len(pairs)} superseded review card(s){'' if a.apply else ' (dry run)'}")
     return 0
 

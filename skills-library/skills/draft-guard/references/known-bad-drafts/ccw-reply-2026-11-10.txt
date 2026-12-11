@@ -1,0 +1,10 @@
+Hi Toby,
+
+Thanks for the update. On the DigitalOcean handover: [FILL IN: date the droplet was last snapshotted].
+
+The production hold stays until [FILL IN: who owns the Shopify webhook check]. I will confirm the invoice total of [FILL IN: amount] by [FILL IN: date].
+
+[CONFIRM BEFORE SENDING: whether Rana has Cin7 access]
+
+Regards,
+Phill

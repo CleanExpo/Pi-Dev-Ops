@@ -27,6 +27,9 @@ from __future__ import annotations
 import importlib.util
 import subprocess
 from pathlib import Path
+import pytest
+
+pytestmark = pytest.mark.library_scan
 
 _REPO = Path(__file__).resolve().parents[1]
 _SCRIPT = _REPO / ".github" / "scripts" / "file_length_lint.py"

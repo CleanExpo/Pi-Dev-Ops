@@ -1,0 +1,21 @@
+{
+  "cwd": "<str>",
+  "duration_ms": "<int>",
+  "effort": {
+    "level": "<str>"
+  },
+  "error": "<str>",
+  "hook_event_name": "PostToolUseFailure",
+  "is_interrupt": "<bool>",
+  "permission_mode": "<str>",
+  "prompt_id": "<str>",
+  "scratchpad_dir": "<str>",
+  "session_id": "<str>",
+  "tool_input": {
+    "command": "<str>",
+    "description": "<str>"
+  },
+  "tool_name": "Bash",
+  "tool_use_id": "<str>",
+  "transcript_path": "<str>"
+}

@@ -2,7 +2,8 @@
 name: review
 description: Isolated code review. Use for "review this", "check this code", "audit changes". Read-only, prioritised findings. Runs in a forked context.
 context: fork
-agent: Explore
+agent: reviewer
+model: opus
 ---
 
 Review: $ARGUMENTS

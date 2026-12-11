@@ -45,3 +45,7 @@ The parent Hermes agent watches Linear and dispatches; child agents build. The l
 
 ## Verification
 Sync is correct when each finding maps to exactly one issue in the right project with the right priority, and no duplicates exist. The build loop is healthy when every issue that reaches Done has a merged PR, a passing test, and is live in production — verified by connector status, not by the agent's say-so.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- When a ticket spans phases, merging one phase's PR can move the Linear issue to Done; re-check the state after every phase merge and reopen it if later phases remain. A health endpoint showing the merge SHA does not prove a migration was applied, so check the migration ledger or the migrations health count before calling it live.

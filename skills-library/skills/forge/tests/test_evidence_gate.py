@@ -49,8 +49,21 @@ def transcript(path, with_tool_use):
     return path
 
 
+def git_bash():
+    """`bash`, and on Windows Git's own, never WSL's."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    folder = os.path.dirname(os.path.abspath(shutil.which("git")))
+    # bin/ beside cmd/ is Git's own root. ucrt64/bin also holds a git.exe, and no shell that works.
+    while not (os.path.isfile(os.path.join(folder, "bin", "bash.exe")) and
+               os.path.isfile(os.path.join(folder, "cmd", "git.exe"))):
+        assert folder != os.path.dirname(folder), "no Git for Windows around git.exe"
+        folder = os.path.dirname(folder)
+    return os.path.join(folder, "bin", "bash.exe")
+
+
 def run_gate(payload, home, env_extra=None):
-    env = dict(os.environ, HOME=home)
+    env = dict(os.environ, HOME=home, USERPROFILE=home)
     env.pop("SKIP_EVIDENCE_GATE", None)
     if env_extra:
         env.update(env_extra)
@@ -137,7 +150,7 @@ class ReporterCannotKillTheHook(unittest.TestCase):
     def run_with_stderr_closed(self, home):
         # HOME points at a regular file, so the logger's mkdir fails and the stderr
         # fallback is reached; fd 2 is closed, so an unguarded write there raises.
-        env = dict(os.environ, HOME=home)
+        env = dict(os.environ, HOME=home, USERPROFILE=home)
         env.pop("SKIP_EVIDENCE_GATE", None)
         return subprocess.run([sys.executable, GATE], input="{}", capture_output=True,
                               text=True, timeout=30, env=env,
@@ -166,10 +179,11 @@ class ReporterCannotKillTheHook(unittest.TestCase):
         home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, home, ignore_errors=True)
         r = subprocess.run([sys.executable, "-c", script], capture_output=True,
-                           text=True, timeout=30, env=dict(os.environ, HOME=home))
+                           text=True, timeout=30, env=dict(os.environ, HOME=home, USERPROFILE=home))
         self.assertIn("SURVIVED", r.stdout,
                       f"a reporter raised on a hostile argument: {r.stderr!r}")
 
+    @unittest.skipIf(os.name == "nt", "preexec_fn, which closes stderr in the child, is POSIX only")
     def test_gate_still_announces_when_logging_and_stderr_both_fail(self):
         fd, blocker = tempfile.mkstemp()  # a FILE where a home directory is expected
         os.close(fd)
@@ -197,7 +211,7 @@ class InstallerProbe(unittest.TestCase):
         return home, os.path.join(dst, "install-evidence-gate.py")
 
     def install(self, home, script, env_extra=None):
-        env = dict(os.environ, HOME=home)
+        env = dict(os.environ, HOME=home, USERPROFILE=home)
         env.pop("SKIP_EVIDENCE_GATE", None)
         if env_extra:
             env.update(env_extra)
@@ -362,6 +376,102 @@ class InstallerProbe(unittest.TestCase):
         self.assertEqual(r.returncode, 0,
                          f"an ambient SKIP_EVIDENCE_GATE broke the install: {r.stdout!r}")
         self.assertTrue(any("04_evidence_gate.py" in c for c in self.registered(home)))
+
+
+class InstallerOnWindows(unittest.TestCase):
+    """The installer stopped with WinError 2 on the PC: it started /usr/bin/env (UNI-3639)."""
+
+    EMPTY = b'{"hooks": {"Stop": [{"hooks": []}]}}'
+
+    def sandbox(self, settings):
+        home = tempfile.mkdtemp(prefix="evidence gate ")     # a space, as on the PC
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        dst = os.path.join(home, ".claude", "skills", "forge", "install")
+        os.makedirs(dst)
+        for src in (GATE, INSTALLER, DEP):
+            shutil.copyfile(src, os.path.join(dst, os.path.basename(src)))
+        self.settings = os.path.join(home, ".claude", "settings.json")
+        with open(self.settings, "wb") as f:
+            f.write(settings)
+        return home, os.path.join(dst, os.path.basename(INSTALLER))
+
+    def run_as(self, platform, home, script):
+        """The whole installer, with sys.platform set, and every program it starts recorded."""
+        code = "\n".join([
+            "import json, os, runpy, shutil, subprocess, sys, tempfile",
+            "real = subprocess.run",
+            "def spy(argv, *a, **k):",
+            "    print('STARTED', argv[0], file=sys.stderr)",
+            "    return real([sys.executable] + list(argv)[-1:], *a, **k)",
+            "subprocess.run = spy",
+            "sys.platform = %r" % platform,
+            "runpy.run_path(%r, run_name='__main__')" % script])
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, HOME=home, USERPROFILE=home))
+        return r, [x.split(" ", 1)[1] for x in r.stderr.splitlines() if x.startswith("STARTED ")]
+
+    def commands(self):
+        with open(self.settings, "rb") as f:
+            s = json.loads(f.read().decode("utf-8"))
+        return [h["command"] for g in s["hooks"]["Stop"] for h in g["hooks"]]
+
+    def test_windows_never_starts_usr_bin_env(self):
+        home, script = self.sandbox(self.EMPTY)
+        r, started = self.run_as("win32", home, script)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual([os.path.normcase(x) for x in started], [os.path.normcase(sys.executable)])
+        self.assertEqual(len(self.commands()), 1)
+        self.assertNotIn("/usr/bin/env", self.commands()[0])
+
+    def test_posix_still_starts_the_interpreter_the_hook_runs_under(self):
+        home, script = self.sandbox(self.EMPTY)
+        r, started = self.run_as("linux", home, script)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(started, ["/usr/bin/env"])
+        self.assertTrue(self.commands()[0].startswith("/usr/bin/env python3 "))
+
+    def test_the_registered_command_runs_the_gate(self):
+        # The probe and the hook must run the same thing, so run what was registered, through a
+        # shell, as Claude Code does. The home folder holds a space, and an argument list hides that.
+        for platform in ("win32", "linux", "darwin"):
+            with self.subTest(platform=platform):
+                home, script = self.sandbox(self.EMPTY)
+                self.run_as(platform, home, script)
+                self.assertEqual(len(self.commands()), 1)
+                r = subprocess.run([git_bash(), "-c", self.commands()[0]], input="{}",
+                                   capture_output=True, text=True, timeout=60)
+                self.assertIn("transcript_path absent", r.stdout, r.stderr)
+
+    def test_settings_keep_their_characters_line_endings_and_a_backup(self):
+        # Read and written with the machine's own encoding, a UTF-8 file came back changed on
+        # Windows, and so did every line ending.
+        words = "café — 日本"
+        before = "\r\n".join(["{", '  "note": "%s",' % words, '  "hooks": {"Stop": [{"hooks": []}]}',
+                              "}", ""]).encode("utf-8")
+        home, script = self.sandbox(before)
+        self.run_as("win32", home, script)
+        with open(self.settings, "rb") as f:
+            after = f.read()
+        self.assertIn(words.encode("utf-8"), after)
+        self.assertEqual(after.count(b"\n"), after.count(b"\r\n"))
+        self.assertTrue(after.endswith(b"}\r\n"))
+        self.assertEqual(len(self.commands()), 1)
+        folder = os.path.dirname(self.settings)
+        kept = [p for p in os.listdir(folder) if p.startswith("settings.json.bak")]
+        self.assertEqual(len(kept), 1)
+        with open(os.path.join(folder, kept[0]), "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual([p for p in os.listdir(folder) if p.startswith(".install-tmp-")], [])
+
+    def test_a_second_run_writes_nothing(self):
+        home, script = self.sandbox(self.EMPTY)
+        self.run_as("win32", home, script)
+        self.assertEqual(len(self.commands()), 1)
+        with open(self.settings, "rb") as f:
+            first = f.read()
+        self.run_as("win32", home, script)
+        with open(self.settings, "rb") as f:
+            self.assertEqual(f.read(), first)
 
 
 if __name__ == "__main__":

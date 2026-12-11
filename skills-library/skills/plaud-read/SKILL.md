@@ -49,3 +49,7 @@ Common schemas:
 
 - Do not call `get_transcript` speculatively — it's the largest payload.
 - Do not paraphrase the AI summary unless the user asked; quote it verbatim.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- When a Plaud recording has no transcript, download from the `get_file` presigned URL without printing it, transcribe locally with faster_whisper (`medium.en`, int8, `vad_filter`; run `python3` without `-I`), delete the audio afterwards, and read the transcript end to end before quoting, since it has no speaker labels.

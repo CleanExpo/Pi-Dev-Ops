@@ -16,6 +16,8 @@ from its folder stops the sync before anything is replaced.
 
 Run by hand, like any other change: sync, check, then the normal release gate (tests and an
 independent review of the exact commit) before the branch is pushed. Nothing syncs on a timer.
+`sync` stages the copy and runs every library_scan test (scripts/library_scan_suite.py) before it
+keeps the new lock; on any failure it lists them all, restores the old lock and exits non-zero.
 The image links ~/.claude/skills to the copy (Dockerfile), because library skills name their
 own files by that path.
 
@@ -138,8 +140,9 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def sync(library: Path, sha: str, dest: Path = DEST, lock: Path = LOCK) -> int:
-    """Replace dest with the library's home=library skills at commit sha; pin sha. Returns the skill count."""
+def sync(library: Path, sha: str, dest: Path = DEST, lock: Path = LOCK, verify=None) -> int:
+    """Replace dest with the library's home=library skills at commit sha; pin sha. Returns the skill count.
+    verify() lists failures of the new copy; any failure restores the old lock and raises, so check fails."""
     if not _SHA.match(sha):
         raise ValueError(f"sha must be 40 lower-case hex characters, got {sha!r}")
     plan = _plan(library, sha)
@@ -162,7 +165,12 @@ def sync(library: Path, sha: str, dest: Path = DEST, lock: Path = LOCK) -> int:
     finally:
         shutil.rmtree(staged, ignore_errors=True)
     (dest.parent / "MANIFEST.json").write_text(json.dumps(manifest, indent=1) + "\n", "utf-8")
+    old_lock = lock.read_text("utf-8") if lock.is_file() else ""
     lock.write_text(sha + "\n", "utf-8")
+    failures = verify() if verify else []
+    if failures:
+        lock.write_text(old_lock, "utf-8")
+        raise ValueError("the new copy fails the library_scan suite:\n" + "\n".join(failures))
     return len({rel.split("/", 1)[0] for rel, _, _ in plan}) - len(_EXTRAS)
 
 
@@ -274,7 +282,8 @@ def check(dest: Path = DEST, pdo_skills: Path = ROOT / "skills", baseline: Path 
 
 def main(argv: list[str]) -> int:
     if argv[:1] == ["sync"] and len(argv) == 3:
-        print(f"copied {sync(Path(argv[1]), argv[2])} library skills at {argv[2]}")
+        from scripts.library_scan_suite import run  # every test that reads the copy (UNI-3842)
+        print(f"copied {sync(Path(argv[1]), argv[2], verify=lambda: run(ROOT))} library skills at {argv[2]}")
         return 0
     if argv == ["check"]:
         problems = check()

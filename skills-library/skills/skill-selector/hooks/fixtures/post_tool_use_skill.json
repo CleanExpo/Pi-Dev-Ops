@@ -1,0 +1,22 @@
+{
+  "cwd": "<str>",
+  "duration_ms": "<int>",
+  "effort": {
+    "level": "<str>"
+  },
+  "hook_event_name": "PostToolUse",
+  "permission_mode": "<str>",
+  "prompt_id": "<str>",
+  "scratchpad_dir": "<str>",
+  "session_id": "<str>",
+  "tool_input": {
+    "skill": "<str>"
+  },
+  "tool_name": "Skill",
+  "tool_response": {
+    "commandName": "<str>",
+    "success": "<bool>"
+  },
+  "tool_use_id": "<str>",
+  "transcript_path": "<str>"
+}

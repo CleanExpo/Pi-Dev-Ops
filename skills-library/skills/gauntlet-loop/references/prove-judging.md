@@ -57,11 +57,11 @@ The defect lists are the most valuable output. Group them across cases; the top 
 ## Choosing the judge model
 
 Use the strongest model available from a vendor that produced neither output. Estate work is
-usually built by Claude, so the default judge is non-Anthropic: `--provider openrouter` with a
-free model (OpenRouter is the estate's free-model harness; `OPENROUTER_API_KEY` is read from the
-environment, then `~/.hermes/.env`). `--provider openai` and `--provider anthropic` remain for
-contestants from other vendors. `--provider mock` returns fixed verdicts for testing the pipeline
-only and never counts as evidence.
+usually built by Claude, so the default judge is non-Anthropic: `--provider codex`, GPT through
+the Codex CLI on the ChatGPT Pro subscription login, with no API key (UNI-3835, 10/12/2026).
+`--provider openai` and `--provider anthropic` need API keys and are not for estate use
+(CLAUDE.md "Subscription accounts only"). `--provider mock` returns fixed verdicts for testing
+the pipeline only and never counts as evidence.
 
 ## Applying the method beyond AI features
 

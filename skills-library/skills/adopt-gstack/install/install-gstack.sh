@@ -87,7 +87,16 @@ for d in "$CLAUDE_SKILLS"/gstack-*/; do
   [ -f "$d/.gstack-owned" ] && rm -rf "$d"
 done
 for n in $CODEX_DENY; do
-  [ -L "$CODEX_SKILLS/$n" ] && rm "$CODEX_SKILLS/$n"
+  d="$CODEX_SKILLS/$n"
+  # setup links each skill on macOS and Linux and copies it on Windows, so both must be pruned
+  # (UNI-3639: the links-only prune left all five there). A copy has no mark of its owner, so it is
+  # removed only when it is byte for byte the one setup copied. Anything else is a person's, stays,
+  # and fails the check below.
+  if [ -L "$d" ]; then
+    rm "$d"
+  elif [ -d "$d" ] && [ -d "$SRC/.agents/skills/$n" ] && diff -r "$SRC/.agents/skills/$n" "$d" >/dev/null 2>&1; then
+    rm -rf "$d"
+  fi
 done
 
 # 5. Config: no telemetry, no silent upgrade past the pin, invoke only when named or routed.

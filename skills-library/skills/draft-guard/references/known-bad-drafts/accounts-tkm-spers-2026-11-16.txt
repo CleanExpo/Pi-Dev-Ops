@@ -1,0 +1,11 @@
+Hi team,
+
+TKM statement and SPER (client 92106186): what I need this week.
+
+Please pay $[amount] on [payment date].
+The van sale invoice is [approved / not approved].
+Decision: [pay on [payment date] / hold for now]
+[I'll send these by date]
+
+Regards,
+Phill

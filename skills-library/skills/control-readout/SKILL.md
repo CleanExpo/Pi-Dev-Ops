@@ -115,3 +115,7 @@ Four rules, one failure, and the differential I trusted was the thing that hid i
 
 Write path — designing a control so it *can* fail, canary placement, claim-shape: see
 `control-design`. Claiming your own work is done: see `proof-discipline`.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- `grep` may be ugrep, which rejects bounded-context patterns such as `.{0,140}word` (use a `python3 -I` snippet or `cut -c`), and zsh expands an unquoted `--include=*.ts`. Both print an error and no matches, so read for an error line before treating an empty search as clean, and pair an expect-none search with a control search.

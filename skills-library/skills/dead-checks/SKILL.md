@@ -105,3 +105,7 @@ The 30-file sweep for pattern 1 is recorded; those files are unfixed as of 2026-
 `backup-system.js`, `audit-ai-call-sites.ts`, `mission-control.mjs`, `verify-runtime-evidence.mjs`,
 `verify-deployment.js` and `autopilot-runner/src/index.ts`. Fixing them is foundation work: a
 verifier that cannot fail has been reporting success across the estate for an unknown period.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- Before calling a Mac restart unclean, prove the instrument can return clean: read the "SIGTERM ... All buffers flushed" markers in `/var/db/diagnostics/shutdown.0.log`, `/var/log/install.log` for update restarts, and the NVRAM panic value. The unified log keeps only about six hours, so read it on the day.

@@ -13,7 +13,7 @@ User: `/deep <audit|research|design|build|challenge|simplify|verify|status> <tar
 ## Control flow
 1. Preserve the literal user objective; identify target repo, observed Git HEAD, local date/time and trustworthy source coverage.
 2. Run existing `done-harness` preflight/selftest before mutation. Missing, stale or invalid contract means **read-only** until properly locked. No invented green states.
-3. Invoke existing `senior-harness-control`; use `skill-selector` for just the current phase. Do not read/inject the entire catalog or install unreviewed GitHub skills.
+3. Invoke the Senior Harness (`/senior-harness`, owned by Pi-Dev-Ops and linked into the skill roots by its installer) where it is installed; use `skill-selector` for just the current phase. Do not read/inject the entire catalog or install unreviewed GitHub skills.
 4. Freeze scope and measurable acceptance criteria before code. Choose a risk tier *advisory only*. Permission decisions must come from trusted runtime policy.
 5. Apply the smallest relevant lenses from `references/TEAM-CONTRACT.md`; split builder and reviewer contexts. Do not let a reviewer mint its own independent attestation.
 6. Produce bounded alternatives and red flags. For UI, require real browser/Playwright evidence. For dependencies, verify pinned sources and license/security. For code, measure regression, performance and bloat vs baseline.

@@ -21,7 +21,7 @@ Immediately before emitting any of: "done", "complete", "completed", "fixed", "r
 "green", "shipped", "verified", or closing a Linear ticket / posting a done-status comment.
 If the draft asserts a finished state, run this gate first.
 
-## The gate — four checks, all must pass
+## The gate — four checks, all must pass (plus the failure ledger step below)
 
 1. **State reached** — the requested end state exists now. Point to the tool result that
    shows it (file contents, PR `state: MERGED`, endpoint 200, row present).
@@ -35,6 +35,11 @@ If the draft asserts a finished state, run this gate first.
 
 - **Completion criterion:** every check above cites a tool result emitted in the current
   session; if any check has no such evidence, the gate FAILS.
+
+## Failure ledger step (before the claim)
+Before claiming done, write each failure met during the task as a ledger row using the
+[upgrade-system](../upgrade-system/SKILL.md) template, or state "no failures" with the
+evidence (the logs or command outputs reviewed). A failure left only in chat is CASHE.
 
 ## On FAIL
 Do not soften the claim ("mostly done", "should be green") — that is CASHE. Either:

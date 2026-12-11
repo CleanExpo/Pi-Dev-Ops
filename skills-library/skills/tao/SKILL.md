@@ -6,6 +6,9 @@ allowed-tools: Read, Grep, Glob, Bash, Agent, delegate_task, skill_view, hermes_
 
 # tao — Autonomous Execution Engine
 
+> For build-to-PR work in CleanExpo repos, use repo-captain (`skills/repo-captain/SKILL.md`,
+> founder ruling 24/11/2026). tao stays for its other uses.
+
 The Tao is the synthesis of four subsystems:
 - **/nexus** — Master dispatch router: decides what skill should handle a task
 - **/tao-loop** — Iterate, generate, deploy with persistent checkpointing

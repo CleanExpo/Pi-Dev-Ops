@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.library_scan
+
 _SCRIPT = Path(__file__).resolve().parents[1] / ".github" / "scripts" / "gate_sources.py"
 
 

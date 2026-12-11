@@ -37,3 +37,6 @@ pythonpath = ["."]
 testpaths = ["tests", "swarm"]  # match CI scoping; avoids root-level bare-pytest crash
 # pytest-asyncio: auto mode runs all async test functions as asyncio coroutines.
 asyncio_mode = "auto"
+markers = [
+    "library_scan: reads the skills-library copy; sync_skills_library.py sync runs these before keeping a new lock",
+]

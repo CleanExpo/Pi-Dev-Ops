@@ -29,6 +29,7 @@ say `UNPROVEN: preflight` and stay read-only. `BLOCKED: fable` → ask the three
 `GATED`/`UNPROVEN` never block: founder batch, carry on. `board` line = Skills Library Board, references/board.md.
 
 ## 0. Size it first (always)
+If this task belongs to a goal in goal-loop's references/goals/, run /goal-loop [goal] first. Skip this when goal-loop chose this item in this session.
 
 | Request | Lane | Output |
 |---|---|---|
@@ -118,7 +119,7 @@ the defaults, and read his newest pick back before building on any of them.
    Record every deduction below 100 (name, owner, closure action, evidence). Hard floors block any
    approval regardless of score: a security-seat `fail` ≥0.8, a missing rollback for irreversible
    work, unverified authority, or empty evidence.
-8. **Write the spec** (`references/spec-template.md`). In a repo with a `.claude/done/` tree, draft
+8. **Write the spec** (`references/spec-template.md`). When the spec or a builder brief turns a founder decision into instructions, apply `references/founder-decision-briefs.md`. In a repo with a `.claude/done/` tree, draft
    it at `.claude/done/spm/<YYYY-MM-DD>-<slug>/spec.md`: before a contract is locked the Done gate
    allows only contract-building writes there. Otherwise write it to
    `~/.local/state/gs/projects/<repo>/spm/<YYYY-MM-DD>-<slug>/spec.md` unless the project keeps specs
@@ -145,8 +146,7 @@ the defaults, and read his newest pick back before building on any of them.
 13. **Post-build review** (`references/post-build-review.md`): `crew-reviewer`, `crew-security` and
     `eng-performance` read the built diff in parallel; re-run each high finding's proof yourself. A
     pre-check only: it never replaces the pr-release-gate independent review lane.
-14. **Browser check.** A build touching UI, a route or user-visible web copy ends with one real browser check
-    in the Done contract: `reticle-verify` where the repo has `.reticle.json`, else `playwright-cli`.
+14. **Design gate (client-facing visuals) and browser check.** Any screen, prototype, canvas or mock-up a client or Phill will see is never a micro lane and is never shown until `scripts/design_gate.py <brief>` exits 0: house tokens and shell cited, owned images, a bright ground, desktop and phone renders recorded with `playwright-cli`, blind `design-critic` PASS (`references/design-gate.md`). Other UI work: one real browser check in the Done contract (`reticle-verify` where `.reticle.json` exists, else `playwright-cli`).
 15. **Close** (`references/close.md`): memory (one file per fact, one `MEMORY.md` line), `wiki-ingest` for
     durable learnings, check in by name each skill this run checked out (0b step 5), one journal event.
 
@@ -161,7 +161,7 @@ bench, convened to the tier: specialist seats (`references/moa-board.md`), the B
 | **Senior agents** | judgement that must stay warm across rounds: bench seats, `boris` + `eng-*` bench, `ceo-board`, domain specialists | `persistent-subagents`: one named specialist per domain (`<type>-<mission>`), follow-ups via `SendMessage`, retire ~300k with a handoff | `opus` for security, architecture, judge, synthesis |
 | **Sub agents** | noisy collection and bounded builds: grep sweeps, web fan-out, bulk reads, a single TDD slice | throwaway `Explore` / `researcher` / `crew-builder` / `test-writer`; return a distilled verdict with `Grounded` lines | `haiku` for collection, `sonnet` for builds |
 | **Pi Durable agents** | long-running, resumable, crash-safe jobs that outlive a session: estate audits, batch passes, overnight runs | `@unite/durable-spike` (UNI-2780). **Status today: spike under review, flag `PI_DURABLE_SPIKE=1`, no model calls.** Check it has merged before planning on it; until then mark `UNAVAILABLE` in §17 and use the fallback below | API-credit key only — never Max OAuth in a third-party harness |
-| **Off-Claude lanes** | gates, heavy runs, independent review | gates/CI-mirror on the Mac mini (`fleet-compute`, mini-gate pattern); review via `lane_registry.py` — Codex/Cursor first, fresh-context Claude only as a recorded degradation | — |
+| **Off-Claude lanes** | gates, heavy runs, independent review | gates/CI-mirror on the Mac mini (`fleet-compute`, mini-gate pattern); review via `lane_registry.py` — Codex first, fresh-context Claude only as a recorded degradation | — |
 
 Harnesses (`references/harnesses.md`): repeat job → a piloted `.claude/workflows/` script · new capability →
 `forge` · "beat X" → `gauntlet-loop` · overnight backlog → `shipyard` · stuck `/goal` → `goal-circuit-breaker`.

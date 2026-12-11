@@ -10,6 +10,8 @@ import pytest
 from scripts import sync_skills_library as sync
 from src.tao import skills as tao_skills
 
+pytestmark = pytest.mark.library_scan
+
 
 
 def _commit(lib):

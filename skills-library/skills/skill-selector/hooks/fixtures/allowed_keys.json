@@ -1,0 +1,4 @@
+{
+  "_comment": "Key names a committed hook-payload fixture may carry literally. One list, read by scrub_payload.py and test_payload_fixtures.mjs. Any other key in a capture becomes <key1>, <key2>... so a key name can never carry captured text into the repository.",
+  "keys": ["args", "command", "commandName", "cwd", "description", "duration_ms", "effort", "error", "hook_event_name", "is_interrupt", "level", "permission_mode", "prompt_id", "scratchpad_dir", "session_id", "skill", "success", "tool_input", "tool_name", "tool_response", "tool_use_id", "transcript_path"]
+}

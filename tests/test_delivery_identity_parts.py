@@ -23,6 +23,8 @@ from app.server import delivery_collect as dc
 from app.server import delivery_collect_fields as df
 from app.server import delivery_collect_github as dg
 
+pytestmark = pytest.mark.library_scan
+
 BASE = f"/repos/{ATO}"
 REVIEWS = f"{BASE}/pulls/5/reviews?per_page=100&page=1"
 GOOD_URL = f"https://api.github.com{BASE}/pulls/5"

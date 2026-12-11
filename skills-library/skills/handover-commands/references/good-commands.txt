@@ -1,0 +1,17 @@
+# Positive corpus: real handover commands that MUST pass the checker (UNI-3365 round 4).
+# Format: <machine> <command after the host guard>. The test adds the exact guard for that machine.
+# Add a line here whenever a real command is refused wrongly. Never remove one to make a run pass.
+macbook git -C /Users/phillmcgurk/pdo-worktrees/pr-990 fetch origin && git -C /Users/phillmcgurk/pdo-worktrees/pr-990 merge --no-edit origin/main
+macbook git -C /Users/phillmcgurk/Pi-Dev-Ops status
+macbook git -C '/Volumes/MacBook SSD EXT/uni3365-work' status
+macbook git -C '/Volumes/MacBook SSD EXT/uni3365-work' fetch origin && git -C '/Volumes/MacBook SSD EXT/uni3365-work' merge --no-edit origin/main
+macbook git -C /Users/phillmcgurk/Pi-Dev-Ops log --oneline -5
+macbook git -C /Users/phillmcgurk/Pi-Dev-Ops diff origin/main...HEAD --stat
+macbook git -C /Users/phillmcgurk/Pi-Dev-Ops show HEAD~1
+macbook gh pr view 990
+macbook gh pr view 990 --json state,isDraft,headRefOid
+macbook gh pr checks 990
+macbook ls /Users/phillmcgurk/Pi-Dev-Ops
+macbook test -d /Users/phillmcgurk/Pi-Dev-Ops
+macbook python3 /Users/phillmcgurk/.claude/skills/pr-release-gate/scripts/pr_merge_ready.py --repo CleanExpo/Pi-Dev-Ops --pr 990 --head 03cac9d2 --wait 900
+mini git -C /Users/phill-mac/Pi-Dev-Ops fetch origin && git -C /Users/phill-mac/Pi-Dev-Ops merge --no-edit origin/main

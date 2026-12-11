@@ -2054,14 +2054,14 @@
 {"id": 2053, "text": "I need this handled carefully with checkpoints, not just barreled through", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
 {"id": 2054, "text": "last time this kind of thing went sideways and we lost days, do it right this time", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
 {"id": 2055, "text": "get the structure in place so this big piece of work doesn't fall apart halfway through", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
-{"id": 2056, "text": "keep a tight leash on this project, I don't want surprises", "expected": "senior-harness-control", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2057, "text": "make sure whatever gets delegated on this actually gets checked before it's called done", "expected": "senior-harness-control", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2058, "text": "this failed a bunch of times before, I need someone steering it this time, not just running it", "expected": "senior-harness-control", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2059, "text": "set up the checks and balances before we dive into this big thing", "expected": "senior-harness-control", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2060, "text": "I want proof things are on track at every step, not just at the end", "expected": "senior-harness-control", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2061, "text": "this is high stakes, put proper supervision around it before starting", "expected": "senior-harness-control", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2062, "text": "don't let this spiral like the last attempt did, control it from the start", "expected": "senior-harness-control", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2063, "text": "make sure there's a recovery plan if part of this fails again", "expected": "senior-harness-control", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 2056, "text": "keep a tight leash on this project, I don't want surprises", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
+{"id": 2057, "text": "make sure whatever gets delegated on this actually gets checked before it's called done", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
+{"id": 2058, "text": "this failed a bunch of times before, I need someone steering it this time, not just running it", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
+{"id": 2059, "text": "set up the checks and balances before we dive into this big thing", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
+{"id": 2060, "text": "I want proof things are on track at every step, not just at the end", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
+{"id": 2061, "text": "this is high stakes, put proper supervision around it before starting", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
+{"id": 2062, "text": "don't let this spiral like the last attempt did, control it from the start", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
+{"id": 2063, "text": "make sure there's a recovery plan if part of this fails again", "expected": "senior-harness", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
 {"id": 2064, "text": "why aren't we showing up when people search for what we do", "expected": "seo", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2065, "text": "can you look at our website and tell me how we're doing on google", "expected": "seo", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2066, "text": "give me the full picture on our search presence, whatever that takes", "expected": "seo", "home": "library", "kind": "paraphrase", "split": "tune"}

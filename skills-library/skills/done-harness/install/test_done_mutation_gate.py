@@ -17,6 +17,9 @@ _HOME = tempfile.mkdtemp(prefix="gate-home-")
 os.makedirs(os.path.join(_HOME, ".claude", "skills"))
 os.symlink(os.path.dirname(HERE_DIR), os.path.join(_HOME, ".claude", "skills", "done-harness"))
 os.environ["HOME"] = _HOME
+# Windows: expanduser("~") reads USERPROFILE, not HOME. Without this the hook silently
+# loaded the INSTALLED done-harness instead of this checkout (6 of 32 cases, 20/11/2026).
+os.environ["USERPROFILE"] = _HOME
 DONECTL = os.path.join(_HOME, ".claude", "skills", "done-harness", "scripts", "donectl.py")
 
 
@@ -58,7 +61,7 @@ def repair_cases(t):
     link = os.path.join(harness, "escape")
     os.symlink(outside, link)
     inside = os.path.join(harness, "scripts", "x.py")
-    env = dict(os.environ, HOME=home, PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, HOME=home, USERPROFILE=home, PYTHONDONTWRITEBYTECODE="1")
     marker = os.path.join(outside, "marker")
     return [
         ("repair: forged Bash payload (extra file_path in harness) is denied",

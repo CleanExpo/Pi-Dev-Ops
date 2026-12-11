@@ -198,3 +198,7 @@ that overstates itself has failed at its only job, whatever its exit code says.
 goalposts. The test is whether the new claim is *more honest*, not whether it is *easier to
 satisfy*. Legitimate downgrades usually arrive alongside the check getting stronger, not instead
 of it.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- Before writing a count, "first", "last" or "none", read the whole list or count with `wc -l` or `grep -c` and name the record; if only part was read, write "at least N in the lines read". Give a note the weakest title its body supports.

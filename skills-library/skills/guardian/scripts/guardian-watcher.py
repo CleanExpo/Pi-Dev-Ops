@@ -235,7 +235,15 @@ def apply(d, results, lkg):
 def main():
     results = checks()      # network first, outside the jobs.json lock
     lkg = load_lkg()
-    jobs_lock.update_jobs(os.path.join(OPS, "jobs.json"), lambda d: apply(d, results, lkg))
+    recovered = set()
+    def mutate(d):
+        previous = {j["id"]: j.get("status") for j in d["jobs"]}
+        changed = apply(d, results, lkg)
+        # Exact IDs only, expanded from this run's observed checks under the board lock.
+        recovered.update(j["id"] for j in d["jobs"]
+                         if j.get("status") == "done" and previous.get(j["id"]) not in (None, "done"))
+        return changed
+    jobs_lock.update_jobs(os.path.join(OPS, "jobs.json"), mutate, recovery_ids=recovered)
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(STATE))
     with os.fdopen(fd, "w") as f:

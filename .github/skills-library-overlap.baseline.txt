@@ -26,7 +26,6 @@ immunise  # identical
 incident-memory  # identical
 judge  # diverged
 merge-gate  # diverged
-model-router  # diverged
 output-tournament  # identical
 pi-dev-ops-model-farm  # identical
 proof-discipline  # diverged
@@ -39,7 +38,6 @@ skill-authoring-standard  # diverged
 specialist-council  # diverged
 spm  # diverged
 tao  # identical
-unlazy  # diverged
 verify  # identical
 wayfinder  # diverged
 weekly-enhancement-loop  # identical

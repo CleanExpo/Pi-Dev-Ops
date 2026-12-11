@@ -18,6 +18,8 @@ from scripts import sync_skills_library as library_sync
 from src.tao import skill_router as sr
 from src.tao import skills as tao_skills
 
+pytestmark = pytest.mark.library_scan
+
 CORPUS = Path(__file__).parent / "skill_routing" / "corpus.jsonl"
 ROWS = [json.loads(line) for line in CORPUS.read_text("utf-8").splitlines() if line.strip()]
 # Library skills kept out of this image (.github/skills-library-held-back.txt) are still in the

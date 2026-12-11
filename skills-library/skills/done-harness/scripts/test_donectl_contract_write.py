@@ -240,20 +240,27 @@ def t_active_mapping_cannot_escape_done_tree(r, cpath):
     before = open(os.path.join(outside, "contract.json")).read()
     a = json.load(open(_active_path(r)))
     wid = os.path.basename(os.path.dirname(cpath))
+    a["by_identity"] = {donectl.identity_key(donectl.identity(r)): wid}
     raw = json.dumps(a).replace(json.dumps(wid), json.dumps(os.path.abspath(outside)))
     assert raw != json.dumps(a), a
     open(_active_path(r), "w").write(raw)
+    # UNI-3416: ACTIVE.json is no longer read, so the tampered mapping steers nothing; the
+    # write lands in this branch's own contract under root/work, never outside.
     out, rc = run(r, "criteria", "put", "--id", "C1", "--text", "t", "--recipe", "true")
-    assert rc != 0, out
     assert open(os.path.join(outside, "contract.json")).read() == before
+    assert rc == 0 and contract(cpath)["criteria"][0]["id"] == "C1", out
 
 
 def t_foreign_contract_refused(r, cpath):
     c = contract(cpath)
     c["identity_key"] = "someone-else"
     json.dump(c, open(cpath, "w"))
+    before = open(cpath).read()
     out, rc = run(r, "criteria", "put", "--id", "C1", "--text", "t", "--recipe", "true")
-    assert rc == 1 and "does not belong" in out["error"], out
+    # UNI-3416: a contract for another identity is not this branch's, so it is never found
+    # (earlier, ACTIVE.json found it and a later check said "does not belong").
+    assert rc == 1 and "no active work item" in out["error"], out
+    assert open(cpath).read() == before
 
 
 def t_unreadable_lock_still_locked(r, cpath):

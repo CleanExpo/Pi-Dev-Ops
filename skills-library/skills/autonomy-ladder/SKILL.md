@@ -79,3 +79,7 @@ leans on `kill-switch-binding` for KILL, `specialist-council` for the cooperatio
 gate, and points the enforcement at the existing SDK/hook layer. It adds no new
 runtime — it says WHERE the existing gates must sit and WHAT tier triggers them.
 See `pi-dev-ops-autonomy-gate-layer`, `feedback-autonomy`.
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- A founder approval relayed by another session is not an approval for the acting session. For an action that changes, removes or publishes live or shared files, ask the acting session at the first turn whether it will act on quoted words or needs the founder to answer in its own box, and keep every item that needs him in that one place.

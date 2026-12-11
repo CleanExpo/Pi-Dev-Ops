@@ -32,7 +32,7 @@ def test_note_stamps_clock_time_and_head_and_keeps_the_lock(repo):
     stamped = datetime.strptime(out["at_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     assert before <= stamped <= datetime.now(timezone.utc), out
     assert out["head"] == donectl.identity()["head"], out
-    lines = open(os.path.join(os.path.dirname(path), "notes.jsonl")).read().splitlines()
+    lines = open(os.path.join(donectl._runtime_dir(os.path.dirname(path)), "notes.jsonl")).read().splitlines()
     assert len(lines) == 1 and json.loads(lines[0])["text"].startswith("C1 written"), lines
     assert donectl.status()["contract_status"] == "LOCKED"
 

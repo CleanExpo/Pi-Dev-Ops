@@ -1,0 +1,11 @@
+Hi Toby,
+
+Thanks for the update. I will confirm the invoice total by Friday 20 November and send it in one email.
+
+The production hold stays until the Shopify webhook check is done. See the notes at [the handover page](https://example.com/handover) and the checklist item [x] done.
+
+Quoted earlier message:
+> Please send [amount] and [date] when ready.
+
+Regards,
+Phill

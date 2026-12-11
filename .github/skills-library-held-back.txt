@@ -13,3 +13,6 @@ credential-custody  # SKILL.md line 37 assigns a quoted example value (Markdown 
 engineering-requirements  # harness/fixture/spec.md has no engineering.md; the PR release gate reads it as an unreviewed spec
 skill-authoring-standard  # spec.md has no engineering.md (same gate rule); skills/ has its own copy, which is the one that loads
 restoreassist-app-store-phase  # founder decision 10 Nov 2026: held back until the secret on SKILL.md line 30 is rotated and removed; old copy moved to _attic/2026-11-10
+supabase-write-gate  # tests/test_local_walk_db_e2e.py lines 80-81 set a fake db.abc.supabase.co connection string (DB connection string rule, 2 lines)
+gatehouse  # ops/lanes.py posts to api.typesafe.ai without a spend recorder, so tests/test_jev_spend_census.py fails; held back, not pinned, so no TypeSafe caller bypasses the spend ledger (ruling 11 Dec 2026); ships once the library records the spend
+repo-captain  # its SKILL.md runs shipyard (repo-captain/SKILL.md -> shipyard/SKILL.md), which is held back above

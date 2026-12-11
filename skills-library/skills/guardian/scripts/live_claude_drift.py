@@ -169,7 +169,8 @@ def main():
             if state != OK:
                 notify(msg)
         return 1 if FAIL in states else 2
-    jobs_lock.update_jobs(board, lambda d: any([apply(d, *r) for r in results]))
+    jobs_lock.update_jobs(board, lambda d: any([apply(d, *r) for r in results]),
+                          recovery_ids=(ROW, BACKUP_ROW))
     return 1 if FAIL in states else 2 if UNKNOWN in states else 0
 
 

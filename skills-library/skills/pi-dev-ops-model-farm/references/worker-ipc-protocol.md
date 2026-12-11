@@ -58,3 +58,8 @@ Worker logs symlink: `~/.hermes/.farm/<worker>.out.json`
   "tool_calls": 0
 }
 ```
+
+## Field lessons (moved from local memories, UNI-3365)
+
+- In Claude Code settings, `Write(path)`, `NotebookEdit(path)`, `MultiEdit(path)` and `Glob(path)` permission rules never match (docs: code.claude.com/docs/en/permissions). Use `Edit(path)` for every file-writing tool and `Read(path)` for Glob, with absolute paths as `Edit(//Users/x/dir/**)`; add a test that no `Write(` rule is emitted (24/10/2026: a headless worker allowed by a Write rule could not write a file).
+- On a Claude Max login, `claude -p --output-format json` still returns `total_cost_usd` (a dollar-equivalent estimate, not a bill) and honours `--max-budget-usd` as a soft stop that can overshoot (24/10/2026, Claude Code 2.1.309). Workers strip `ANTHROPIC_API_KEY` and never buy credits; re-run the probe after a CLI upgrade before quoting cost figures.

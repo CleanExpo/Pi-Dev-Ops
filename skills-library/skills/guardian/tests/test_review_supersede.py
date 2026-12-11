@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests for review_supersede: older review rounds of one rv-<stream> close, everything else stays.
+"""Tests for review_supersede: older review rounds of one rv-<stream> become superseded (never done: jobs_lock
+refuses a Done claim with no pinned delivery contract), everything else stays.
 Run: python3 test_review_supersede.py"""
 import json, os, shutil, subprocess, sys, tempfile, traceback
 
@@ -40,7 +41,7 @@ def test_dry_run_changes_nothing(tmp):
     p = os.path.join(tmp, "jobs.json"); json.dump(BOARD, open(p, "w"))
     before = open(p).read()
     out = run(p)
-    assert "would close A1" in out and "3 superseded" in out, out
+    assert "would supersede A1" in out and "3 superseded" in out, out
     assert open(p).read() == before
 
 
@@ -48,9 +49,9 @@ def test_apply_closes_only_older_rounds_in_a_stream(tmp):
     p = os.path.join(tmp, "jobs.json"); json.dump(BOARD, open(p, "w"))
     run(p, "--apply")
     s = status(p)
-    assert s["A1"] == ("done", "A3") and s["A2"] == ("done", "A3"), s
+    assert s["A1"] == ("superseded", "A3") and s["A2"] == ("superseded", "A3"), s
     assert s["A3"] == ("doing", None), s          # newest stands, whatever its status
-    assert s["B1"] == ("done", "B2") and s["B2"] == ("review", None), s  # +1000 offset parsed
+    assert s["B1"] == ("superseded", "B2") and s["B2"] == ("review", None), s  # +1000 offset parsed
     assert s["C1"][0] == "review" and s["C2"][0] == "review", s  # unparseable stream untouched
     assert s["D1"] == ("review", None), s          # a single round is not superseded
     assert s["E1"] == ("review", None) and s["E2"] == ("review", None), s  # no rv- stream
@@ -88,7 +89,7 @@ def test_an_edited_older_card_never_outranks_the_live_round(tmp):
              updated="2026-10-03T00:00:00+00:00"),
         card("LIVE", "review", "Codex rv-beta-2222222", "2026-10-02T00:00:00+00:00",
              updated="2026-10-02T00:00:00+00:00")])
-    assert s["LIVE"] == ("review", None) and s["OLD"] == ("done", "LIVE"), s
+    assert s["LIVE"] == ("review", None) and s["OLD"] == ("superseded", "LIVE"), s
 
 
 def test_a_duplicate_id_leaves_the_stream_alone(tmp):
@@ -98,11 +99,16 @@ def test_a_duplicate_id_leaves_the_stream_alone(tmp):
                         card("OK1", "review", "Codex rv-delta-1111111", "2026-10-01T00:00:00Z"),
                         card("OK2", "review", "Codex rv-delta-2222222", "2026-10-02T00:00:00Z")]},
               open(p, "w"))
-    run(p, "--apply")
-    jobs = json.load(open(p))["jobs"]
-    assert [j["status"] for j in jobs[:2]] == ["review", "review"], jobs[:2]
-    assert not any(j.get("superseded_by") for j in jobs[:2]), jobs[:2]
-    assert jobs[2]["superseded_by"] == "OK2" and jobs[3]["status"] == "review", jobs[2:]  # others still sweep
+    before = open(p).read()
+    # The dry run still plans the clean stream and skips the duplicate one.
+    out = run(p)
+    assert "would supersede OK1" in out and "SAME" not in out, out
+    # 28/11/2026: jobs_lock refuses to WRITE a board carrying a duplicate id (a malformed board
+    # is the board owner's to repair, never a sweeper's to rewrite), so --apply exits 1 and the
+    # file is byte-for-byte untouched; before that, the clean stream was swept past the fault.
+    r = subprocess.run([sys.executable, "-B", SCRIPT, "--jobs", p, "--apply"], capture_output=True, text=True)
+    assert r.returncode != 0 and "duplicate board id: SAME" in r.stderr, (r.returncode, r.stderr[-300:])
+    assert open(p).read() == before
 
 
 # Review of 83b573c2.
@@ -126,7 +132,7 @@ def test_a_marked_but_open_card_still_closes(tmp):
         dict(card("OLDEST", "review", "Codex rv-beta-0000000", "2026-10-01T00:00:00Z"), superseded_by="MIDDLE"),
         card("MIDDLE", "review", "Codex rv-beta-1111111", "2026-10-02T00:00:00Z"),
         card("LIVE", "review", "Codex rv-beta-2222222", "2026-10-03T00:00:00Z")])
-    assert s["OLDEST"] == ("done", "LIVE") and s["MIDDLE"] == ("done", "LIVE"), s
+    assert s["OLDEST"] == ("superseded", "LIVE") and s["MIDDLE"] == ("superseded", "LIVE"), s
     assert s["LIVE"] == ("review", None), s
 
 
@@ -135,7 +141,7 @@ def test_a_rerun_of_the_same_head_supersedes_nothing(tmp):
                            card("RERUN", "doing", "MacBook Codex rv-dr-4ca95f36", "2026-11-01T09:59:49+10:00"),
                            card("OLDHEAD", "review", "Codex rv-dr-1234567", "2026-10-30T00:00:00Z")])
     assert s["FIRST"] == ("review", None), s
-    assert s["OLDHEAD"] == ("done", "RERUN"), s  # a different, older head still closes
+    assert s["OLDHEAD"] == ("superseded", "RERUN"), s  # a different, older head still closes
 
 
 def test_a_rerun_named_with_a_shorter_sha_is_the_same_head(tmp):

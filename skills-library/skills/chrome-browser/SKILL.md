@@ -114,3 +114,5 @@ workaround here.
 `ToolSearch` call, `tabs_context_mcp` has been checked before the first action, and
 the chosen read tool (`get_page_text` / `read_page` / `find`) matches whether the goal
 is understanding or acting.
+
+Field lessons: [references/field-lessons.md](references/field-lessons.md)
