@@ -50,3 +50,22 @@ def test_the_builder_alert_uses_the_same_rule(tmp_path):
     _, stderr = _locked_repo(tmp_path)
     assert alert.code_for({"wip_error": stderr}) == "stale_index_lock"
     assert alert.code_for({"wip_error": "files missing"}) == "files_missing"
+
+
+def test_a_long_path_keeps_its_lock_through_the_builder_cut(tmp_path):
+    """The builder keeps 200 characters of git's stderr. On a long temp path that cut fell
+    inside "index.lock", so the alert said work_not_kept (failed on main on the MacBook)."""
+    repo, real = _locked_repo(tmp_path)  # git's real message, on a path Windows can create
+    short = gl.named_in(real)
+    long_path = "/private/var/folders/r_/" + "a-long-folder-name/" * 10 + ".git/index.lock"
+    stderr = real.replace(short, long_path)  # the MacBook's path length, git's own wording
+    assert stderr != real
+    assert "index.lock" not in stderr.strip()[:200]  # the cut really loses it
+    kept = gl.clip(stderr)
+    assert Path(gl.named_in(kept)).name == "index.lock"
+    assert alert.code_for({"wip_error": "stage failed: " + kept}) == "stale_index_lock"
+
+
+def test_a_short_message_is_cut_as_before():
+    assert gl.clip("x" * 500) == "x" * 200
+    assert gl.clip("  fatal: no  ") == "fatal: no"

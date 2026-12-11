@@ -8,6 +8,10 @@ lock path out of git's own failure text and says how old the file is.
 
 It never removes a lock. A person, or the existing cleanup path, clears it once the reason
 says which file it is.
+
+clip() exists because the builder kept only the first 200 characters of git's stderr. On
+the MacBook's long temp paths the cut fell inside "index.lock", so the stale_index_lock
+alert never fired there (test_mesh_run_folder_alert failed on main for this reason).
 """
 from __future__ import annotations
 
@@ -36,3 +40,13 @@ def describe(text: str | None, now: Callable[[], float] = time.time) -> str:
     except OSError:
         return f"git lock {path} (gone now)"
     return f"git lock {path} exists, age {age}s"
+
+
+def clip(text: str | None, cap: int = 200) -> str:
+    """git's stderr cut to `cap` characters, unless the cut would lose a lock path git
+    named: then git's own lock line, whole, so named_in() still finds it."""
+    text = (text or "").strip()
+    path = named_in(text)
+    if path and path not in text[:cap]:
+        return f"Unable to create '{path}': File exists."
+    return text[:cap]

@@ -35,6 +35,11 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # siblings, as runner.py sets up
+import git_lock  # noqa: E402
+
 REMOTE = "origin"
 _TIMEOUT = 120
 # Paths the harness writes on its own during a run (RA-7989). A diff touching only
@@ -63,16 +68,16 @@ def commit_leftovers(worktree: Path, linear_id: str, host: str,
     worktree removal would then destroy."""
     status = _git(worktree, "status", "--porcelain")
     if status.returncode != 0:
-        return f"status failed: {status.stderr.strip()[:200]}"
+        return f"status failed: {git_lock.clip(status.stderr)}"
     if not status.stdout.strip():
         return None
     staged = _git(worktree, "add", "-A")
     if staged.returncode != 0:
-        return f"stage failed: {staged.stderr.strip()[:200]}"
+        return f"stage failed: {git_lock.clip(staged.stderr)}"
     done = _git(worktree, "-c", f"user.name=Nexus Mesh ({host})",
                 "-c", "user.email=mesh@unite-group.invalid",
                 "commit", "-q", "-m", f"{linear_id}: {subject} from {host}")
-    return None if done.returncode == 0 else f"commit failed: {done.stderr.strip()[:200]}"
+    return None if done.returncode == 0 else f"commit failed: {git_lock.clip(done.stderr)}"
 
 
 def missing_files(worktree: Path) -> str | None:
@@ -83,7 +88,7 @@ def missing_files(worktree: Path) -> str | None:
         return None
     gone = _git(worktree, "diff", "--name-only", "--diff-filter=D", "HEAD")
     if gone.returncode != 0:
-        return f"status failed: {gone.stderr.strip()[:200]}"
+        return f"status failed: {git_lock.clip(gone.stderr)}"
     count = len(gone.stdout.splitlines())
     return f"files missing: {count} tracked file(s) are gone from the worktree" if count else None
 
@@ -94,7 +99,7 @@ def _real_work(worktree: Path, start_sha: str) -> str | None:
     never "has work": failing open here is how a bookkeeping-only run ships."""
     diff = _git(worktree, "diff", "--name-only", "-z", "--no-renames", start_sha, "HEAD")
     if diff.returncode != 0:
-        return f"diff failed: {diff.stderr.strip()[:200]}"
+        return f"diff failed: {git_lock.clip(diff.stderr)}"
     paths = [p for p in diff.stdout.split("\0") if p]
     if any(not p.startswith(BOOKKEEPING_PREFIXES) for p in paths):
         return None
@@ -167,7 +172,7 @@ def ship(start: Start, worktree: Path, branch: str, linear_id: str,
     pushed = _git(Path(worktree), "push", "-q", "--no-follow-tags", start.url,
                   f"HEAD:refs/heads/{branch}")
     if pushed.returncode != 0:
-        return f"push failed: {pushed.stderr.strip()[:200]}"
+        return f"push failed: {git_lock.clip(pushed.stderr)}"
     return None
 
 
