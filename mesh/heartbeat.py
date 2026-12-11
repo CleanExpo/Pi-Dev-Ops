@@ -32,6 +32,7 @@ from env_file import from_env_file as _from_env_file, resolve_key  # noqa: E402 
 from node_health import runner_down  # noqa: E402
 from agent_scan import scan_agent_processes  # noqa: E402
 import runner_report  # noqa: E402  (fleet version gate, 08/11/2026)
+import probe_group  # noqa: E402  (no orphaned probes, 11/12/2026)
 
 
 PI_CEO_API_URL = (os.environ.get("PI_CEO_API_URL") or _from_env_file("PI_CEO_API_URL")
@@ -58,14 +59,36 @@ def runner_breadcrumb() -> dict:
     return data
 
 
+# Executables whose last probe timed out; each is skipped for the next call only,
+# so a hung daemon is probed every other beat instead of every beat.
+_SKIP_AFTER_TIMEOUT: set[str] = set()
+
+
 def _run(cmd: list[str], timeout: int = 5) -> str:
-    try:
-        return subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-        ).stdout.strip()
-    except Exception:
+    if sys.platform == "win32":
+        try:
+            return subprocess.run(
+                cmd, capture_output=True, text=True, timeout=timeout,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            ).stdout.strip()
+        except Exception:
+            return ""
+    return _run_posix(cmd, timeout)
+
+
+def _run_posix(cmd: list[str], timeout: int) -> str:
+    """Own process group, whole group killed on timeout (see probe_group.py)."""
+    exe = cmd[0] if cmd else ""
+    if exe in _SKIP_AFTER_TIMEOUT:
+        _SKIP_AFTER_TIMEOUT.discard(exe)
         return ""
+    try:
+        return probe_group.run_in_own_group(cmd, timeout)
+    except subprocess.TimeoutExpired:
+        _SKIP_AFTER_TIMEOUT.add(exe)
+    except Exception:
+        pass
+    return ""
 
 
 def _resolved_tailscale_candidates() -> list[str]:
