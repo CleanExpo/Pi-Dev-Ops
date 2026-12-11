@@ -40,11 +40,24 @@ DEFAULT_PROJECT_IDS = [
     "3125c6e4-b729-48d4-a718-400a2b83ddc5",  # Synthex (SYN)
     "20538e04-ba27-467d-b632-1fb346063089",  # CARSI (GP)
     "b62d9b14-9d9c-46c7-a3f4-05fbd49550ff",  # Unite-Group (UNI)
-    "40c7dc3d-35ff-4e2c-ac1e-f903c1f5c856",  # CCW CRM (UNI)
     "ba150052-ff1c-4750-a0bc-7a8261d4d72b",  # DR-NRPG Contractor Go-Live (DR)
     "ec4e8059-988f-495e-8ba7-38af44073cec",  # DR-NRPG Ops (DR)
     "d2c1d63b-1e85-424d-9278-efff15b0d46b",  # Disaster Recovery Website (DR)
 ]
+# Projects the audit never reads, labels or comments on, whatever --project-ids says.
+# CCW CRM is a client's system and is hands-off for every agent (RA-8289).
+HANDS_OFF_PROJECT_IDS = frozenset({
+    "40c7dc3d-35ff-4e2c-ac1e-f903c1f5c856",  # CCW CRM (UNI)
+})
+
+
+def audited_projects(raw: str) -> list[str]:
+    """The project ids to audit: the given list without blanks and hands-off projects."""
+    wanted = [p.strip() for p in raw.split(",") if p.strip()]
+    skipped = [p for p in wanted if p in HANDS_OFF_PROJECT_IDS]
+    if skipped:
+        log.warning("skipping hands-off project(s): %s", ", ".join(skipped))
+    return [p for p in wanted if p not in HANDS_OFF_PROJECT_IDS]
 
 
 def gql(api_key: str, query: str, variables: dict | None = None) -> dict:
@@ -185,7 +198,7 @@ def main() -> int:
     ap.add_argument("--stale-days", type=int, default=14,
                     help="flag started-state issues untouched this many days (0 disables)")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--project-ids", default=",".join(DEFAULT_PROJECT_IDS))
+    ap.add_argument("--project-ids", type=audited_projects, default=",".join(DEFAULT_PROJECT_IDS))
     args = ap.parse_args()
 
     api_key = os.environ.get("LINEAR_API_KEY", "").strip()
@@ -194,14 +207,14 @@ def main() -> int:
         return 1
 
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=args.hours)
-    issues = recently_completed(api_key, args.project_ids.split(","), since)
+    issues = recently_completed(api_key, args.project_ids, since)
     suspects = [
         i for i in issues
         if not has_merge_evidence(i) and not is_exempt(i) and not already_flagged(i)
     ]
     log.info("completed in window: %d | new unevidenced: %d", len(issues), len(suspects))
 
-    stale = stale_active(api_key, args.project_ids.split(","), args.stale_days) if args.stale_days else []
+    stale = stale_active(api_key, args.project_ids, args.stale_days) if args.stale_days else []
     log.info("stale-active (%dd untouched): %d", args.stale_days, len(stale))
 
     if args.dry_run:
