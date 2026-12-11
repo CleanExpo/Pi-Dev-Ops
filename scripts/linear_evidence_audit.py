@@ -40,11 +40,60 @@ DEFAULT_PROJECT_IDS = [
     "3125c6e4-b729-48d4-a718-400a2b83ddc5",  # Synthex (SYN)
     "20538e04-ba27-467d-b632-1fb346063089",  # CARSI (GP)
     "b62d9b14-9d9c-46c7-a3f4-05fbd49550ff",  # Unite-Group (UNI)
-    "40c7dc3d-35ff-4e2c-ac1e-f903c1f5c856",  # CCW CRM (UNI)
     "ba150052-ff1c-4750-a0bc-7a8261d4d72b",  # DR-NRPG Contractor Go-Live (DR)
     "ec4e8059-988f-495e-8ba7-38af44073cec",  # DR-NRPG Ops (DR)
     "d2c1d63b-1e85-424d-9278-efff15b0d46b",  # Disaster Recovery Website (DR)
 ]
+# Projects the audit never reads, labels or comments on, whatever --project-ids says.
+# CCW CRM is a client's system and is hands-off for every agent (RA-8289).
+HANDS_OFF_PROJECT_IDS = frozenset({
+    "40c7dc3d-35ff-4e2c-ac1e-f903c1f5c856",  # CCW CRM (UNI), lower case: see canonical_id
+})
+
+
+def canonical_id(raw: str) -> str:
+    """One spelling per project id, so a case difference cannot step round the hands-off list."""
+    return raw.strip().lower()
+
+
+def is_hands_off(project_id: str) -> bool:
+    return canonical_id(project_id) in HANDS_OFF_PROJECT_IDS
+
+
+def audited_projects(raw: str) -> list[str]:
+    """The project ids to audit: the given list without blanks and hands-off projects."""
+    wanted = [canonical_id(p) for p in raw.split(",") if p.strip()]
+    skipped = [p for p in wanted if is_hands_off(p)]
+    if skipped:
+        log.warning("skipping hands-off project(s): %s", ", ".join(skipped))
+    return [p for p in wanted if not is_hands_off(p)]
+
+
+def may_write(api_key: str, issue: dict, allowed: list[str]) -> bool:
+    """Re-read the issue's project now; write only when it is still in an audited project.
+
+    The list queries select by project at read time, but a write later goes by issue id, so an
+    issue moved into a hands-off project in between must not be touched. A failed read refuses.
+    """
+    try:
+        data = gql(api_key, "query($id: String!) { issue(id: $id) { project { id } } }",
+                   {"id": issue["id"]})
+        project_id = ((data.get("issue") or {}).get("project") or {}).get("id") or ""
+    except Exception as exc:  # fail closed: an unreadable project is never a licence to write
+        log.warning("not writing to %s: project read failed (%s)", issue.get("identifier"), exc)
+        return False
+    ok = bool(project_id) and not is_hands_off(project_id) and canonical_id(project_id) in allowed
+    if not ok:
+        log.warning("not writing to %s: it is not in an audited project", issue.get("identifier"))
+    return ok
+
+
+def write_issue(api_key: str, issue: dict, allowed: list[str], query: str, variables: dict) -> bool:
+    """The only way this audit mutates an issue: re-check its project, then send one mutation."""
+    if not may_write(api_key, issue, allowed):
+        return False
+    gql(api_key, query, variables)
+    return True
 
 
 def gql(api_key: str, query: str, variables: dict | None = None) -> dict:
@@ -118,14 +167,14 @@ def stale_active(api_key: str, project_ids: list[str], days: int) -> list[dict]:
     return [n for n in nodes if "AWAITING" not in n["title"].upper()]
 
 
-def flag_stale(api_key: str, issue: dict, days: int) -> None:
+def flag_stale(api_key: str, issue: dict, days: int, allowed: list[str]) -> bool:
     comment = (
         f"{STALE_MARKER} This issue has sat in an active state for {days}+ days with no "
         f"updates (last touch {issue['updatedAt'][:10]}). Active columns must reflect live "
         f"work: post a status update, move it back to Todo/Backlog, or close it with "
         f"evidence. Flagged by the daily audit."
     )
-    gql(api_key, """
+    return write_issue(api_key, issue, allowed, """
       mutation($input: CommentCreateInput!) {
         commentCreate(input: $input) { success }
       }""", {"input": {"issueId": issue["id"], "body": comment}})
@@ -158,13 +207,14 @@ def ensure_label(api_key: str, team_id: str, name: str) -> str:
     return data["issueLabelCreate"]["issueLabel"]["id"]
 
 
-def flag(api_key: str, issue: dict, label_id: str) -> None:
+def flag(api_key: str, issue: dict, label_id: str, allowed: list[str]) -> bool:
     existing = [l["name"] for l in issue["labels"]["nodes"]]
     if SUSPECT_LABEL not in existing:
-        gql(api_key, """
+        if not write_issue(api_key, issue, allowed, """
           mutation($id: String!, $labelId: String!) {
             issueAddLabel(id: $id, labelId: $labelId) { success }
-          }""", {"id": issue["id"], "labelId": label_id})
+          }""", {"id": issue["id"], "labelId": label_id}):
+            return False
     comment = (
         f"{AUDIT_MARKER} This issue moved to Done with **no linked PR or commit**. "
         f"Evidence is required for completed work: attach the merged PR "
@@ -172,10 +222,23 @@ def flag(api_key: str, issue: dict, label_id: str) -> None:
         f"`{EXEMPT_LABEL}` label if this was legitimately non-code work. "
         f"Until then the completion claim is unverified."
     )
-    gql(api_key, """
+    return write_issue(api_key, issue, allowed, """
       mutation($input: CommentCreateInput!) {
         commentCreate(input: $input) { success }
       }""", {"input": {"issueId": issue["id"], "body": comment}})
+
+
+def write_flags(api_key: str, suspects: list[dict], stale: list[dict], days: int, allowed: list[str]) -> None:
+    label_cache: dict[str, str] = {}
+    for i in suspects:
+        team_id = i["team"]["id"]
+        if team_id not in label_cache:
+            label_cache[team_id] = ensure_label(api_key, team_id, SUSPECT_LABEL)
+        if flag(api_key, i, label_cache[team_id], allowed):
+            log.info("flagged %s — %s", i["identifier"], i["title"][:70])
+    for i in stale:
+        if flag_stale(api_key, i, days, allowed):
+            log.info("stale-flagged %s — %s", i["identifier"], i["title"][:70])
 
 
 def main() -> int:
@@ -185,7 +248,7 @@ def main() -> int:
     ap.add_argument("--stale-days", type=int, default=14,
                     help="flag started-state issues untouched this many days (0 disables)")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--project-ids", default=",".join(DEFAULT_PROJECT_IDS))
+    ap.add_argument("--project-ids", type=audited_projects, default=",".join(DEFAULT_PROJECT_IDS))
     args = ap.parse_args()
 
     api_key = os.environ.get("LINEAR_API_KEY", "").strip()
@@ -193,15 +256,19 @@ def main() -> int:
         log.error("LINEAR_API_KEY not set")
         return 1
 
+    if not args.project_ids:
+        log.error("no audited projects left after removing hands-off ones; nothing was queried")
+        return 1
+
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=args.hours)
-    issues = recently_completed(api_key, args.project_ids.split(","), since)
+    issues = recently_completed(api_key, args.project_ids, since)
     suspects = [
         i for i in issues
         if not has_merge_evidence(i) and not is_exempt(i) and not already_flagged(i)
     ]
     log.info("completed in window: %d | new unevidenced: %d", len(issues), len(suspects))
 
-    stale = stale_active(api_key, args.project_ids.split(","), args.stale_days) if args.stale_days else []
+    stale = stale_active(api_key, args.project_ids, args.stale_days) if args.stale_days else []
     log.info("stale-active (%dd untouched): %d", args.stale_days, len(stale))
 
     if args.dry_run:
@@ -211,16 +278,7 @@ def main() -> int:
             log.info("DRY-RUN would stale-flag %s (%s) — %s", i["identifier"], i["updatedAt"][:10], i["title"][:70])
         return 0
 
-    label_cache: dict[str, str] = {}
-    for i in suspects:
-        team_id = i["team"]["id"]
-        if team_id not in label_cache:
-            label_cache[team_id] = ensure_label(api_key, team_id, SUSPECT_LABEL)
-        flag(api_key, i, label_cache[team_id])
-        log.info("flagged %s — %s", i["identifier"], i["title"][:70])
-    for i in stale:
-        flag_stale(api_key, i, args.stale_days)
-        log.info("stale-flagged %s — %s", i["identifier"], i["title"][:70])
+    write_flags(api_key, suspects, stale, args.stale_days, args.project_ids)
     return 0
 
 
