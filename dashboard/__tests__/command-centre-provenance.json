@@ -590,6 +590,447 @@
       "resolves_in_target": "package: node:fs",
       "judgment": "no-source-baseline",
       "note": "fs.promises.readFile of the state file only. No write, unlink or exec API is imported or called."
+    },
+    "app/(main)/command-centre/lab/page.tsx :: @/components/lab/Lab": {
+      "specifier": "@/components/lab/Lab",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/Lab.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "app/(main)/command-centre/lab/page.tsx :: react": {
+      "specifier": "react",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "package: react",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "app/api/command-centre/lab/route.ts :: @/lib/lab/source": {
+      "specifier": "@/lib/lab/source",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/source.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/DecisionMap.tsx :: ./bits": {
+      "specifier": "./bits",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/bits.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/DecisionMap.tsx :: ./lab.module.css": {
+      "specifier": "./lab.module.css",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/lab.module.css",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/DecisionMap.tsx :: @/lib/lab/format": {
+      "specifier": "@/lib/lab/format",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/format.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/DecisionMap.tsx :: @/lib/lab/pack": {
+      "specifier": "@/lib/lab/pack",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/pack.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/DecisionMap.tsx :: @/lib/lab/steps": {
+      "specifier": "@/lib/lab/steps",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/steps.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/DecisionMap.tsx :: @/lib/lab/tone": {
+      "specifier": "@/lib/lab/tone",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/tone.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: ./OpsView": {
+      "specifier": "./OpsView",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/OpsView.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: ./RecoveryView": {
+      "specifier": "./RecoveryView",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/RecoveryView.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: ./SimLabView": {
+      "specifier": "./SimLabView",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/SimLabView.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: ./bits": {
+      "specifier": "./bits",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/bits.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: ./lab.module.css": {
+      "specifier": "./lab.module.css",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/lab.module.css",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: @/lib/lab/format": {
+      "specifier": "@/lib/lab/format",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/format.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: @/lib/lab/pack": {
+      "specifier": "@/lib/lab/pack",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/pack.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: @/lib/lab/source": {
+      "specifier": "@/lib/lab/source",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/source.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: @/lib/lab/steps": {
+      "specifier": "@/lib/lab/steps",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/steps.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: @/lib/lab/tone": {
+      "specifier": "@/lib/lab/tone",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/tone.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: next/link": {
+      "specifier": "next/link",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "package: next/link",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: next/navigation": {
+      "specifier": "next/navigation",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "package: next/navigation",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Lab.tsx :: react": {
+      "specifier": "react",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "package: react",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/OpsView.tsx :: ./SimLabView": {
+      "specifier": "./SimLabView",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/SimLabView.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/OpsView.tsx :: ./bits": {
+      "specifier": "./bits",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/bits.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/OpsView.tsx :: ./lab.module.css": {
+      "specifier": "./lab.module.css",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/lab.module.css",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/OpsView.tsx :: @/lib/lab/pack": {
+      "specifier": "@/lib/lab/pack",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/pack.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/OpsView.tsx :: @/lib/lab/steps": {
+      "specifier": "@/lib/lab/steps",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/steps.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/OpsView.tsx :: @/lib/lab/tone": {
+      "specifier": "@/lib/lab/tone",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/tone.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/OpsView.tsx :: react": {
+      "specifier": "react",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "package: react",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/RecoveryView.tsx :: ./bits": {
+      "specifier": "./bits",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/bits.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/RecoveryView.tsx :: ./lab.module.css": {
+      "specifier": "./lab.module.css",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/lab.module.css",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/RecoveryView.tsx :: @/lib/lab/format": {
+      "specifier": "@/lib/lab/format",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/format.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/RecoveryView.tsx :: @/lib/lab/pack": {
+      "specifier": "@/lib/lab/pack",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/pack.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/RecoveryView.tsx :: @/lib/lab/steps": {
+      "specifier": "@/lib/lab/steps",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/steps.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/RecoveryView.tsx :: @/lib/lab/tone": {
+      "specifier": "@/lib/lab/tone",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/tone.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/RecoveryView.tsx :: react": {
+      "specifier": "react",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "package: react",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Replay.tsx :: ./bits": {
+      "specifier": "./bits",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/bits.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Replay.tsx :: ./lab.module.css": {
+      "specifier": "./lab.module.css",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/lab.module.css",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Replay.tsx :: @/lib/lab/format": {
+      "specifier": "@/lib/lab/format",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/format.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Replay.tsx :: @/lib/lab/pack": {
+      "specifier": "@/lib/lab/pack",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/pack.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Replay.tsx :: @/lib/lab/steps": {
+      "specifier": "@/lib/lab/steps",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/steps.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Replay.tsx :: @/lib/lab/tone": {
+      "specifier": "@/lib/lab/tone",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/tone.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/Replay.tsx :: react": {
+      "specifier": "react",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "package: react",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/SimLabView.tsx :: ./DecisionMap": {
+      "specifier": "./DecisionMap",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/DecisionMap.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/SimLabView.tsx :: ./Replay": {
+      "specifier": "./Replay",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/Replay.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/SimLabView.tsx :: ./bits": {
+      "specifier": "./bits",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/bits.tsx",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/SimLabView.tsx :: ./lab.module.css": {
+      "specifier": "./lab.module.css",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/lab.module.css",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/SimLabView.tsx :: @/lib/lab/format": {
+      "specifier": "@/lib/lab/format",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/format.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/SimLabView.tsx :: @/lib/lab/pack": {
+      "specifier": "@/lib/lab/pack",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/pack.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/SimLabView.tsx :: @/lib/lab/steps": {
+      "specifier": "@/lib/lab/steps",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/steps.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/SimLabView.tsx :: @/lib/lab/tone": {
+      "specifier": "@/lib/lab/tone",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/tone.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/SimLabView.tsx :: next/link": {
+      "specifier": "next/link",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "package: next/link",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/SimLabView.tsx :: react": {
+      "specifier": "react",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "package: react",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/bits.tsx :: ./lab.module.css": {
+      "specifier": "./lab.module.css",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: components/lab/lab.module.css",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/bits.tsx :: @/lib/lab/tone": {
+      "specifier": "@/lib/lab/tone",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/tone.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "components/lab/bits.tsx :: react": {
+      "specifier": "react",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "package: react",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "lib/lab/format.ts :: ./pack": {
+      "specifier": "./pack",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/pack.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "lib/lab/format.ts :: @/lib/wall/absent": {
+      "specifier": "@/lib/wall/absent",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/wall/absent.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "lib/lab/source.ts :: ./pack": {
+      "specifier": "./pack",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/pack.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "lib/lab/steps.ts :: ./format": {
+      "specifier": "./format",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/format.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "lib/lab/steps.ts :: ./pack": {
+      "specifier": "./pack",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/pack.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "lib/lab/steps.ts :: ./tone": {
+      "specifier": "./tone",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/tone.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
+    },
+    "lib/lab/tone.ts :: ./pack": {
+      "specifier": "./pack",
+      "resolves_in_source": "n/a: this file has no source baseline (_rebuilt_not_ported)",
+      "resolves_in_target": "file: lib/lab/pack.ts",
+      "judgment": "no-source-baseline",
+      "note": "Simulation Lab file, new in the target; no source import to compare."
     }
   },
   "_imports_note": "Import-level provenance. judgment must be one of: same | different-but-checked | must-change. UNDECLARED fails the suite exactly as an undeclared FILE does. File provenance proves origin; this proves the imports still mean what they meant.",
@@ -610,7 +1051,22 @@
     "lib/wall/client.ts": "NEW, pure browser rules: snapshot staleness from generated_at, rotation order, kiosk host match. No network, no DB, no execution.",
     "lib/wall/snapshot.ts": "NEW, pure snapshot builder: machine/agent staleness clocks, NO LIVE SOURCE station placeholders, banner counts. No network, no DB, no execution; the upstream read lives in lib/wall/source.ts, outside the page graph.",
     "lib/wall/absent.ts": "NEW, the spec's single definition of absent (§4). Pure.",
-    "lib/command-centre/youtube-intent-state.ts": "REBUILT, no source baseline. Extracted 2026-09-28 (WP-05, docs/plans/mission-control/work-packages.md) from the duplicated loaders in app/api/command-centre/youtube-intent/route.ts and app/(main)/command-centre/youtube-intent/page.tsx, so an absent catalogue reads as 'not available on this host' rather than a live zero or a raw ENOENT."
+    "lib/command-centre/youtube-intent-state.ts": "REBUILT, no source baseline. Extracted 2026-09-28 (WP-05, docs/plans/mission-control/work-packages.md) from the duplicated loaders in app/api/command-centre/youtube-intent/route.ts and app/(main)/command-centre/youtube-intent/page.tsx, so an absent catalogue reads as 'not available on this host' rather than a live zero or a raw ENOENT.",
+    "app/(main)/command-centre/lab/page.tsx": "NEW in the target, not ported: the Nexus Simulation Lab page (proving-ground console.md, Mission Control brief). Read-only. Renders the Lab client component; writes nothing.",
+    "components/lab/Lab.tsx": "NEW, Simulation Lab shell. One network construct: a GET poll of /api/command-centre/lab (session-gated by proxy.ts deny-by-default). A run pack may also be opened from a local file through the browser's file picker; it is parsed in memory and never sent anywhere. Copies text to the clipboard. No writes, no DB, no execution.",
+    "components/lab/SimLabView.tsx": "NEW, Simulation Lab view. Pure rendering of the pack in memory. No network, no DB, no execution.",
+    "components/lab/DecisionMap.tsx": "NEW, decision map drawing. Pure rendering. No network, no DB, no execution.",
+    "components/lab/Replay.tsx": "NEW, replay controls. Pure rendering and local state. No network, no DB, no execution.",
+    "components/lab/RecoveryView.tsx": "NEW, Engineering Recovery view. Pure rendering; copies a brief to the clipboard through the shell. No network, no DB, no execution.",
+    "components/lab/OpsView.tsx": "NEW, Operations Centre kiosk tiles. Pure rendering on a local timer. No network, no DB, no execution.",
+    "components/lab/bits.tsx": "NEW, shared presentational pieces. No network, no DB, no execution.",
+    "components/lab/lab.module.css": "NEW, styles ported from the proving-ground benchmark page. No code.",
+    "lib/lab/pack.ts": "NEW, pack types and shape validation. Pure.",
+    "lib/lab/tone.ts": "NEW, the colour allow-list and address parsing. Pure.",
+    "lib/lab/steps.ts": "NEW, journey rows from a pack. Pure.",
+    "lib/lab/format.ts": "NEW, ages, screenshot source check and number formatting. Pure.",
+    "lib/lab/source.ts": "NEW, server source for the lab snapshot. Returns no_source and no pack: no store publishes run packs yet. No network, no DB, no execution.",
+    "app/api/command-centre/lab/route.ts": "NEW, GET-only snapshot route, behind the dashboard session (proxy.ts deny-by-default; tested in __tests__/lab-route.test.ts). Returns lib/lab/source.ts output. No writes, no DB, no execution."
   },
   "_omitted_deliberately": {
     "components/command-centre/WikiEnhanceControl.tsx": "KI-002. Dropped from the knowledge port. It POSTs to a route that enqueues into operator_jobs on a production database and needs a per-user identity this app lacks. The route is ABSENT rather than stubbed.",
