@@ -73,12 +73,21 @@ def test_autonomy_constants_match_contract():
 
 
 # ── Block C — orphan recovery transitions to Blocked + reason label ---------
+def _answers_reread(fake_gql, ticket):
+    """RA-8753: recovery re-reads a ticket just before moving it."""
+    def gql(api_key, query, variables=None):
+        if "OrphanIssueState" in query:
+            return {"issue": ticket}
+        return fake_gql(api_key, query, variables)
+    return gql
+
+
 def test_orphan_recovery_transitions_to_blocked_with_reason_label():
     """Orphan (session-lost) → Pi-Dev: Blocked + pi-dev:blocked-reason:session-lost."""
     orphan_issue = {
         "id": "iss-1",
         "identifier": "RA-999",
-        "title": "dead session",
+        "title": "dead session", "state": {"name": "Pi-Dev: In Progress", "type": "started"},
         "comments": {"nodes": [
             {"body": "🤖 **Pi-CEO autonomous session started**\n\n- Session ID: `deadbeefdead`\n"},
         ]},
@@ -109,7 +118,7 @@ def test_orphan_recovery_transitions_to_blocked_with_reason_label():
     projects = [{"project_id": "p1", "team_id": autonomy._RA_TEAM_ID, "repo_url": "x", "name": "P1"}]
 
     with patch.object(autonomy, "_load_portfolio_projects", return_value=projects), \
-         patch.object(autonomy, "_gql", side_effect=fake_gql), \
+         patch.object(autonomy, "_gql", side_effect=_answers_reread(fake_gql, orphan_issue)), \
          patch.object(autonomy, "transition_issue", side_effect=fake_transition), \
          patch.object(autonomy, "add_label_to_issue", side_effect=fake_add_label), \
          patch.object(autonomy, "comment_on_issue", side_effect=fake_comment), \
@@ -129,7 +138,7 @@ def test_orphan_recovery_skips_live_sessions():
     live_issue = {
         "id": "iss-ok",
         "identifier": "RA-OK",
-        "title": "still running",
+        "title": "still running", "state": {"name": "Pi-Dev: In Progress", "type": "started"},
         "comments": {"nodes": [
             {"body": "- Session ID: `abcdef123456`\n"},
         ]},
@@ -161,7 +170,9 @@ def test_orphan_recovery_label_failure_does_not_block_transition():
     """Label create failure is logged but the status transition still happens."""
     orphan = {
         "id": "iss-2", "identifier": "RA-888", "title": "x",
-        "comments": {"nodes": [{"body": "Session ID: `ffffeeee0000`"}]},
+        "state": {"name": "Pi-Dev: In Progress", "type": "started"},
+        "comments": {"nodes": [{"body": "🤖 **Pi-CEO autonomous session started**\n\n"
+                                          "- Session ID: `ffffeeee0000`\n"}]},
     }
     transitions: list[str] = []
     def fake_transition(api_key, issue_id, state, team_id=autonomy._TEAM_ID):
@@ -175,7 +186,7 @@ def test_orphan_recovery_label_failure_does_not_block_transition():
 
     with patch.object(autonomy, "_load_portfolio_projects",
                       return_value=[{"project_id":"p","team_id":autonomy._RA_TEAM_ID,"repo_url":"x","name":"n"}]), \
-         patch.object(autonomy, "_gql", side_effect=fake_gql), \
+         patch.object(autonomy, "_gql", side_effect=_answers_reread(fake_gql, orphan)), \
          patch.object(autonomy, "transition_issue", side_effect=fake_transition), \
          patch.object(autonomy, "add_label_to_issue", side_effect=fake_add_label), \
          patch.object(autonomy, "comment_on_issue", side_effect=fake_comment), \
@@ -191,7 +202,9 @@ def test_orphan_recovery_label_failure_records_reason_and_cause():
     ticket and in the autonomy log — not only "see server log"."""
     orphan = {
         "id": "iss-3", "identifier": "RA-777", "title": "x",
-        "comments": {"nodes": [{"body": "Session ID: `aaaabbbb0000`"}]},
+        "state": {"name": "Pi-Dev: In Progress", "type": "started"},
+        "comments": {"nodes": [{"body": "🤖 **Pi-CEO autonomous session started**\n\n"
+                                          "- Session ID: `aaaabbbb0000`\n"}]},
     }
     comments: list[str] = []
     events: list[dict] = []
@@ -206,7 +219,7 @@ def test_orphan_recovery_label_failure_records_reason_and_cause():
     with patch.object(autonomy, "_load_portfolio_projects",
                       return_value=[{"project_id": "p", "team_id": autonomy._RA_TEAM_ID,
                                      "repo_url": "x", "name": "n"}]), \
-         patch.object(autonomy, "_gql", side_effect=fake_gql), \
+         patch.object(autonomy, "_gql", side_effect=_answers_reread(fake_gql, orphan)), \
          patch.object(autonomy, "transition_issue", lambda *a, **k: None), \
          patch.object(autonomy, "comment_on_issue",
                       side_effect=lambda k, iid, body: comments.append(body)), \

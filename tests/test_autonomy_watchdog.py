@@ -147,11 +147,14 @@ def test_orphan_recovery_state_missing_does_not_crash(monkeypatch: pytest.Monkey
     fake_issue = {
         "id":         "issue-1",
         "identifier": "DR-465",
-        "comments":   {"nodes": [{"body": "Session ID: `abc12345abcd`"}]},
+        "state":      {"name": "Pi-Dev: In Progress", "type": "started"},  # RA-8753
+        "comments":   {"nodes": [{"body": "🤖 **Pi-CEO autonomous session started**\n\n- Session ID: `abc12345abcd`\n"}]},
     }
     fake_project = {"project_id": "p1", "team_id": a._DR_NRPG_TEAM_ID, "repo_url": "x", "name": "DR"}
 
     def fake_gql(api_key, query, variables=None):
+        if "OrphanIssueState" in query:
+            return {"issue": {"id": "issue-1", "state": fake_issue["state"]}}
         if "InProgressPiCeo" in query or "issues(filter" in query:
             return {"project": {"issues": {"nodes": [fake_issue]}}}
         return {}
@@ -189,21 +192,20 @@ def test_orphan_recovery_routes_per_team_state(monkeypatch: pytest.MonkeyPatch) 
     def issue(team_label: str) -> dict:
         return {
             "id":         f"issue-{team_label}",
-            "identifier": f"{team_label}-1",
-            "comments":   {"nodes": [{"body": "Session ID: `abc12345abcd`"}]},
+            "identifier": f"{team_label}-1", "state": {"name": "Pi-Dev: In Progress"},
+            "comments":   {"nodes": [{"body": "🤖 **Pi-CEO autonomous session started**\n\n- Session ID: `abc12345abcd`\n"}]},
         }
 
     ra_proj = {"project_id": "ra",   "team_id": a._RA_TEAM_ID,      "repo_url": "x", "name": "RA"}
     dr_proj = {"project_id": "drnp", "team_id": a._DR_NRPG_TEAM_ID, "repo_url": "x", "name": "DR"}
 
     def fake_gql(api_key, query, variables=None):
-        team_id = (variables or {}).get("teamId") or ""
         project_id = (variables or {}).get("projectId") or ""
         if project_id == "ra":
             return {"project": {"issues": {"nodes": [issue("RA")]}}}
         if project_id == "drnp":
             return {"project": {"issues": {"nodes": [issue("DR")]}}}
-        return {}
+        return {"issue": {"state": {"name": "Pi-Dev: In Progress"}}}  # RA-8753 re-read
 
     monkeypatch.setattr(a, "_load_portfolio_projects", lambda: [ra_proj, dr_proj])
     monkeypatch.setattr(a, "_gql", fake_gql)

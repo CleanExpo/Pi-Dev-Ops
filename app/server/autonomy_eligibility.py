@@ -26,6 +26,9 @@ from app.server.hands_off_repos import REFUSAL, ticket_is_hands_off
 READY_STATUS_NAME = "Ready for Pi-Dev"
 TODO_STATUS_NAME = "Todo"
 BLOCKED_STATUS_NAME = "Pi-Dev: Blocked"
+# The one status the poller's claim sets; startup orphan recovery reads and
+# moves only tickets in it (RA-8753: In Review was swept up as "started").
+CLAIM_STATUS_NAME = "Pi-Dev: In Progress"
 AUTONOMY_LABEL = "pi-dev:autonomous"
 MACHINE_SHIP_LABEL = "pi-dev:machine-ship"
 CLAIMABLE_LABELS = frozenset({AUTONOMY_LABEL, MACHINE_SHIP_LABEL})

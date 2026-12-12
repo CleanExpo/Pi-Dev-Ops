@@ -21,8 +21,9 @@ Per ticket:
   5. On failure, park → team Blocked state + label, release claim (never Ready)
 
 Startup recovery:
-  6. Any ticket left In Progress by a prior process instance with no live
-     session → transition to Pi-Dev: Blocked + label
+  6. Any ticket left Pi-Dev: In Progress by a prior process instance with no
+     live session, no newer takeover or human comment, and still in that
+     status on a fresh read (RA-8753) → transition to Pi-Dev: Blocked + label
      pi-dev:blocked-reason:session-lost + comment explaining.
 
 All actions logged to .harness/autonomy.jsonl.
@@ -42,12 +43,14 @@ from app.server import config_loader, session_lease
 from .autonomy_evidence import calc_effective_autonomy as _calc_effective_autonomy, generation_blocked
 from app.server.autonomy_eligibility import (
     AUTONOMY_LABEL as _AUTONOMY_LABEL,
+    CLAIM_STATUS_NAME,
     MACHINE_SHIP_LABEL as _MACHINE_SHIP_LABEL,
     READY_STATUS_NAME as _READY_STATUS_NAME,
 )
 from app.server import autonomy_queue as _aq
 from app.server.autonomy_portfolio import portfolio_issues as _portfolio_issues
 from .autonomy_orphan_queries import _IN_PROGRESS_QUERY, _RECOVERY_TARGET_QUERY
+from .autonomy_orphan_guard import recovery_allowed
 from .autonomy_orphan_support import (
     issue_pages, needs_recovery_success, orphan_completion, recovery_comment_present,
     record_recovery_attempt, record_recovery_success, transition_orphan_issue,
@@ -665,17 +668,28 @@ def _comment_on_orphan(api_key: str, iid: str, target_state: str,
     return changed
 
 
+def _may_recover(api_key: str, issue: dict, already_target: bool) -> bool:
+    """Target-status tickets: only finish a recovery this pass already began.
+    Every other ticket must pass the RA-8753 claim/takeover/re-read guard."""
+    if already_target:
+        return _orphan_completion(issue)[0] or recovery_comment_present(
+            issue, _gql, api_key, _ORPHAN_COMMENT_MARKER)
+    return recovery_allowed(_gql, api_key, issue, _log_event)
+
+
 def _recover_orphan_issue(api_key: str, project: dict, issue: dict) -> int:
     iid, ident, team_id = issue["id"], issue.get("identifier", "?"), project["team_id"]
     target_state = _recovery_state_for(team_id)
     already_target = (issue.get("state") or {}).get("name", "").lower() == target_state.lower()
-    if already_target and all(_orphan_completion(issue)):
-        if needs_recovery_success(_AUTONOMY_LOG, _logged_orphan_recoveries, iid, ident):
-            record_recovery_success(_log_event, _logged_orphan_recoveries, iid, ident,
-                                    target_state, _BLOCKED_REASON_SESSION_LOST, True)
-            return 1
-        return 0
     try:
+        if not _may_recover(api_key, issue, already_target):
+            return 0
+        if already_target and all(_orphan_completion(issue)):
+            if needs_recovery_success(_AUTONOMY_LOG, _logged_orphan_recoveries, iid, ident):
+                record_recovery_success(_log_event, _logged_orphan_recoveries, iid, ident,
+                                        target_state, _BLOCKED_REASON_SESSION_LOST, True)
+                return 1
+            return 0
         if not already_target:
             record_recovery_attempt(_log_event, _logged_orphan_recoveries,
                                     iid, ident, target_state)
@@ -718,7 +732,8 @@ def _orphan_recovery_sync(api_key: str) -> None:
         queries = (
             (_RECOVERY_TARGET_QUERY, {"projectId": p["project_id"],
                                       "targetState": _recovery_state_for(p["team_id"])}),
-            (_IN_PROGRESS_QUERY, {"projectId": p["project_id"]}),
+            (_IN_PROGRESS_QUERY, {"projectId": p["project_id"],
+                                  "claimState": CLAIM_STATUS_NAME}),
         )
         for query, variables in queries:
             try:
@@ -729,11 +744,6 @@ def _orphan_recovery_sync(api_key: str) -> None:
                             continue
                         checked += 1
                         if not _is_pi_ceo_orphan(issue, live_ids):
-                            continue
-                        if (query == _RECOVERY_TARGET_QUERY
-                                and not _orphan_completion(issue)[0]
-                                and not recovery_comment_present(
-                                    issue, _gql, api_key, _ORPHAN_COMMENT_MARKER)):
                             continue
                         seen.add(issue["id"])
                         reverted += _recover_orphan_issue(api_key, p, issue)
@@ -1050,14 +1060,14 @@ def _transition_to_in_progress(
         return None
     try:
         transition_issue(config.LINEAR_API_KEY, issue_id,
-                         "Pi-Dev: In Progress", team_id=team_id)
-        return "Pi-Dev: In Progress"
+                         CLAIM_STATUS_NAME, team_id=team_id)
+        return CLAIM_STATUS_NAME
     except RuntimeError as exc:
         if "not found" in str(exc).lower():
-            log.info(
-                "Autonomy: 'Pi-Dev: In Progress' not configured for team %s — "
-                "falling back to 'In Progress' (RA-1298 workspace-setup pending)",
-                team_id,
+            log.warning(
+                "Autonomy: '%s' not configured for team %s — falling back to 'In "
+                "Progress' (RA-1298); startup orphan recovery will NOT cover it (RA-8753)",
+                CLAIM_STATUS_NAME, team_id,
             )
             try:
                 transition_issue(config.LINEAR_API_KEY, issue_id,
