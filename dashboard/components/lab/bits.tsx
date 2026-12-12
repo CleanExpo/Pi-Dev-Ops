@@ -17,7 +17,8 @@ export function cx(...names: (string | false | null | undefined)[]): string {
 
 const TAGS = {
   sim: ["SIMULATED", s.tagSim, "Produced by the crowd model. A ranking aid, never proof."],
-  ver: ["VERIFIED", s.tagVer, "Observed on the real product by a run whose evidence file is named."],
+  ver: ["VERIFIED", s.tagVer, "Observed on the real product by a named run on this commit."],
+  rec: ["RECORDED", s.tagRec, "Written by the lab, but not linked to a run on this commit, so it is not shown as proof."],
   ass: ["ASSUMED", s.tagSim, "A stated guess nobody has measured."],
 } as const;
 
@@ -36,7 +37,7 @@ export function Dot({ tone, dashed, title }: { tone: Tone; dashed?: boolean; tit
 }
 
 /** The browser window the stage draws: tab, address bar with its provenance tag, body. */
-export function BrowserChrome({ tab, url, kind, children }: { tab: string; url: string; kind: "sim" | "ver"; children: ReactNode }) {
+export function BrowserChrome({ tab, url, kind, children }: { tab: string; url: string; kind: keyof typeof TAGS; children: ReactNode }) {
   return (
     <>
       <div className={s.tabsrow}>

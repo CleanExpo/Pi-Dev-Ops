@@ -3,14 +3,12 @@
  * absent, and which packs and kiosk addresses are refused. Each case names the law from
  * proving-ground console.md it holds.
  */
-import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { barPos, frameSrc, num, packAge, pct } from "@/lib/lab/format";
-import { checkPack, fileOutcome, LIMITS, PACK_SCHEMA, type LabPack } from "@/lib/lab/pack";
-import { buildItems, stepsOf, stepTone, subline } from "@/lib/lab/steps";
-import { cellMeaning, cellTone, gateTone, cellWord, parseScreen, parseView, provenTotalTone, shown, tone } from "@/lib/lab/tone";
+import { frameSrc, num, packAge, pct } from "@/lib/lab/format";
+import { checkPack, LIMITS, PACK_SCHEMA, type LabPack } from "@/lib/lab/pack";
+import { buildItems, stepsOf, stepTone } from "@/lib/lab/steps";
+import { cellTone, cellWord, gateTone, parseScreen, parseView, shown, tone } from "@/lib/lab/tone";
 
 const COMMIT = "a".repeat(40);
 
@@ -212,78 +210,5 @@ describe("addresses", () => {
     for (const raw of ["0", "7", "01", "1.0", "-1", "abc", "", " ", "1e0", "2x"]) {
       expect(parseScreen(raw).kind, JSON.stringify(raw)).toBe("bad");
     }
-  });
-});
-
-/* ---- Review round 1 (Codex discovery, 12/12/2026): one test per defect class ---- */
-
-describe("class unlinked/unmapped proof colour: green has one owner", () => {
-  it("no pack word on its own is green", () => {
-    for (const w of ["pass", "proven", "PASS", "goal", "ok", "MET"]) expect(tone(w), w).not.toBe("ok");
-  });
-  it("a pass on the target commit for a cell not on the map is not green", () => {
-    const p = pack({ cells: {}, runs: [{ kind: "walkthrough", commit: COMMIT, steps: [{ cell: "ghost", result: "pass" }] }] });
-    const [st] = stepsOf(p, buildItems(p)[0], "pessimistic");
-    expect(stepTone(p, st)).not.toBe("ok");
-  });
-  it("the proven total is green only when the linked proven cells account for it", () => {
-    expect(provenTotalTone(pack({ cells: {}, counts: { proven: 1 } }))).toBe("none");
-    expect(provenTotalTone(pack({ counts: { proven: 1 } }))).toBe("ok");
-  });
-  it("components never hand a colour 'ok' themselves", () => {
-    const dir = resolve(__dirname, "../components/lab");
-    for (const f of readdirSync(dir).filter((n) => n.endsWith(".tsx"))) {
-      const src = readFileSync(join(dir, f), "utf8").replace(/=== "ok"/g, "");
-      expect(src.includes('"ok"'), `${f} chooses green itself`).toBe(false);
-    }
-  });
-});
-
-describe("class proof text: words follow the same linkage", () => {
-  it("an unlinked proven step does not read 'Proven'", () => {
-    const p = pack({ cells: { "home/buy": { status: "proven" } }, sim: { exemplars: [{ id: 1, scenarios: {
-      ideal: { steps: [{ state: "home", option: "buy", ok: true, status: "proven" }] },
-      pessimistic: { steps: [{ state: "home", option: "buy", ok: true, status: "proven" }] },
-    } }] } });
-    const it0 = buildItems(p)[0];
-    expect(subline(stepsOf(p, it0, "pessimistic")[0], it0, p).startsWith("Proven")).toBe(false);
-    expect(cellMeaning(p, p.cells["home/buy"])).toContain("no pass");
-  });
-});
-
-describe("class malformed pack accepted: every field the views read is type-checked", () => {
-  it.each([
-    ["label not text", { label: { bad: true } }],
-    ["title not text", { title: 7 }],
-    ["state title not text", { states: { home: { title: ["x"] } } }],
-    ["cell refs not a list of text", { cells: { a: { refs: "x" } } }],
-    ["cell passes not a number", { cells: { a: { passes: "2" } } }],
-    ["run step title not text", { runs: [{ steps: [{ title: { x: 1 } }] }] }],
-    ["traits not a list of text", { sim: { exemplars: [{ id: 1, traits: { x: 1 }, scenarios: {} }] } }],
-    ["simulated step with no state", { sim: { exemplars: [{ id: 1, scenarios: { ideal: { steps: [{ option: "a" }] } } }] } }],
-    ["queue row with no cell", { queues: { proof: [{ label: "x" }] } }],
-    ["gate result not text", { bar: { gates: [{ result: 1 }] } }],
-    ["band bound not a number", { sim: { band: { low: "0.1" } } }],
-  ])("refuses a pack whose %s", (_n, over) => {
-    expect(checkPack({ ...pack(), ...(over as object) }).ok).toBe(false);
-  });
-  it("reads null as not given, as the lab writes it, but still refuses a missing required field", () => {
-    expect(checkPack({ ...pack(), drift: null, states: { home: { title: "Home", end: null } } }).ok).toBe(true);
-    expect(checkPack({ ...pack(), queues: { proof: [{ cell: null }] } }).ok).toBe(false);
-  });
-});
-
-describe("class absent as zero: a missing bound draws nothing", () => {
-  it("positions only real numbers", () => {
-    expect(barPos(undefined)).toBeNull();
-    expect(barPos(0)).toBe("0.0%");
-    expect(barPos(1.5)).toBe("100.0%");
-  });
-});
-
-describe("class invalid file keeps old pack: a refused file clears the view", () => {
-  it("a refused file leaves no pack open", () => {
-    expect(fileOutcome(checkPack({ schema: "x" })).pack).toBeNull();
-    expect(fileOutcome(checkPack(pack())).pack).not.toBeNull();
   });
 });

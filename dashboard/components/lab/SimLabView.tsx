@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { frameSrc, num, pct, secs } from "@/lib/lab/format";
 import type { LabPack } from "@/lib/lab/pack";
 import { expected, itemTitle, stepsOf, stepTone, subline, type Item, type Scenario, type StepView } from "@/lib/lab/steps";
-import { cellMeaning, cellTone, cellWord, cellWords, shown, tone } from "@/lib/lab/tone";
+import { cellMeaning, cellTone, cellWord, cellWords, runTag, shown, tone } from "@/lib/lab/tone";
 import { BrowserChrome, cx, GLYPH, Tag, toneClass } from "./bits";
 import s from "./lab.module.css";
 import { Replay } from "./Replay";
@@ -63,7 +63,7 @@ export function SimLabView({ pack, items, item, step, scenario, stale, onItem, o
       <section className={cx(s.panel, s.left)} aria-label="Journey">
         <div className={s.ph}>
           <select className={s.jsel} aria-label="Journey" value={item} onChange={(e) => { setPlaying(false); onItem(Number(e.target.value)); }}>
-            {runs.length ? <optgroup label="Recorded runs (verified)">{runs.map(([x, i]) => <option key={i} value={i}>{itemTitle(pack, x)}</option>)}</optgroup> : null}
+            {runs.length ? <optgroup label="Recorded runs">{runs.map(([x, i]) => <option key={i} value={i}>{itemTitle(pack, x)}</option>)}</optgroup> : null}
             {sims.length ? <optgroup label="Simulated customers">{sims.map(([x, i]) => <option key={i} value={i}>{itemTitle(pack, x)}</option>)}</optgroup> : null}
           </select>
         </div>
@@ -82,7 +82,7 @@ export function SimLabView({ pack, items, item, step, scenario, stale, onItem, o
       </section>
       <section className={cx(s.panel, s.stage)} aria-label="Stage">
         {it.kind === "run" ? (
-          <BrowserChrome tab={`${pack.title ?? "Product"} — ${cur ? cur.title : ""}`} url={cur?.url || "no address recorded"} kind="ver">
+          <BrowserChrome tab={`${pack.title ?? "Product"} — ${cur ? cur.title : ""}`} url={cur?.url || "no address recorded"} kind={runTag(pack, it.run)}>
             <Screenshot frame={cur?.frame} />
           </BrowserChrome>
         ) : (
@@ -172,7 +172,7 @@ function ThisStep({ pack, it, cur, step, total, scenario, stale }: { pack: LabPa
           </Link>
         ) : null}
         <div className={s.labline}>
-          <Tag kind={it.kind === "run" ? "ver" : "sim"} />{" "}
+          <Tag kind={it.kind === "run" ? runTag(pack, it.run) : "sim"} />{" "}
           {pack.bar ? `Lab bar ${num(pack.bar.passed)} of ${num(pack.bar.total)} gates · ` : ""}
           {num(pack.counts?.proven)} cells proven · <Link className={s.linkish} href="/command-centre/lab?view=engineering-recovery">what to fix and prove next</Link>
         </div>

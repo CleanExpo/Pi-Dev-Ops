@@ -2,7 +2,7 @@
  * Nexus Simulation Lab — the only way a pack word becomes a colour, plus view and kiosk
  * addresses. Pure: no network, no DB, no execution.
  */
-import type { LabCell, LabPack } from "./pack";
+import type { LabCell, LabPack, LabRun } from "./pack";
 
 /* ---------------- tone: the only way a pack word becomes a colour ---------------- */
 
@@ -44,6 +44,30 @@ export function cellTone(pack: LabPack, cell: LabCell | undefined): Tone {
 /** A recorded pass is green only on the pack's commit and only for a cell on the map. */
 export function runPassTone(pack: LabPack, runCommit: string | undefined, cellId: string): Tone {
   return !!pack.commit && runCommit === pack.commit && Object.prototype.hasOwnProperty.call(pack.cells, cellId) ? "ok" : "none";
+}
+
+/*
+ * The VERIFIED tag has the same single owner rule as green (review round 2, 12/12/2026: a
+ * recorded run with no commit and no result was labelled verified). Components never pick
+ * "ver" themselves; they ask one of these. Anything not linked to proof on the pack's commit
+ * is "rec": written by the lab, shown as such, never presented as verified.
+ */
+export type EvidenceTag = "ver" | "rec";
+const MEASURED = new Set(["pass", "fail", "gap"]);
+/** A recorded run is verified only with a run id, the pack's commit, and a measured step. */
+export function runTag(pack: LabPack, run: LabRun): EvidenceTag {
+  const named = typeof run.id === "string" && run.id !== "";
+  const onCommit = !!pack.commit && run.commit === pack.commit;
+  const measured = (run.steps ?? []).some((st) => typeof st.result === "string" && MEASURED.has(st.result));
+  return named && onCommit && measured ? "ver" : "rec";
+}
+/** A cell's pass and fail counts are verified only when the cell's proof is linked. */
+export function cellTag(pack: LabPack, cell: LabCell | undefined): EvidenceTag {
+  return cell && cellProven(pack, cell) ? "ver" : "rec";
+}
+/** The lab's counts are verified only when the linked proven cells account for them. */
+export function countsTag(pack: LabPack): EvidenceTag {
+  return provenTotalTone(pack) === "ok" ? "ver" : "rec";
 }
 
 /** A lab bar gate the lab itself measured as PASS. */

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { barPos, frameSrc, num, pct } from "@/lib/lab/format";
 import type { LabPack, QueueRow } from "@/lib/lab/pack";
 import { cellBrief, evidenceStep, expected, opOf } from "@/lib/lab/steps";
-import { barTone, CELL_ORDER, cellMeaning, cellTone, cellWord, cellWords, gateTone, isDashed, provenTotalTone, shown, tone, type Tone } from "@/lib/lab/tone";
+import { barTone, CELL_ORDER, cellMeaning, cellTag, countsTag, cellTone, cellWord, cellWords, gateTone, isDashed, provenTotalTone, shown, tone, type Tone } from "@/lib/lab/tone";
 import { cx, Dot, Pill, Tag, toneClass } from "./bits";
 import s from "./lab.module.css";
 
@@ -92,7 +92,7 @@ function Detail({ pack, pick, stale, onCopy }: { pack: LabPack; pick: string | n
       <div className={cx(s.box, s.boxExp)} style={{ marginBottom: 8 }}><b>Expected.</b> {expected(pack, pick) || "not given"}</div>
       <div className={s.kv}>
         <span>Ship-blocking rank</span><b>{c.rank ?? "not given"}</b>
-        <span>Passes / failures counted <Tag kind="ver" /></span><b>{num(c.passes)} / {num(c.fails)}</b>
+        <span>Passes / failures counted <Tag kind={cellTag(pack, c)} /></span><b>{num(c.passes)} / {num(c.fails)}</b>
         <span>Last observed</span><b>{(c.last || "never").slice(0, 16)}</b>
         <span>Where</span><b>{c.env || "nowhere yet"}</b>
         <span>Customers who pass through <Tag kind="sim" /></span><b>{pct(c.share)}</b>
@@ -160,12 +160,12 @@ function BandCard({ pack }: { pack: LabPack }) {
 
 function EvidenceCard({ pack, stale }: { pack: LabPack; stale: boolean }) {
   const counts = pack.counts;
-  if (!counts) return <div className={s.tcard}><div className={s.thead}><h2 className={s.k}>Evidence by cell</h2><Tag kind="ver" /></div><p className={s.muted}>This pack carries no counts, so how much is proven is unknown.</p></div>;
+  if (!counts) return <div className={s.tcard}><div className={s.thead}><h2 className={s.k}>Evidence by cell</h2><Tag kind="rec" /></div><p className={s.muted}>This pack carries no counts, so how much is proven is unknown.</p></div>;
   const total = CELL_ORDER.reduce((a, k) => a + (counts[k] ?? 0), 0);
   const tones: Record<string, Tone> = { proven: provenTotalTone(pack), defect: tone("defect"), gap: tone("gap") };
   return (
     <div className={s.tcard}>
-      <div className={s.thead}><h2 className={s.k}>Evidence by cell</h2><Tag kind="ver" /></div>
+      <div className={s.thead}><h2 className={s.k}>Evidence by cell</h2><Tag kind={countsTag(pack)} /></div>
       <div className={s.big}>{num(counts.proven)}<span className={s.dim} style={{ fontSize: 15 }}> of {num(total)} proven, as the lab counted them</span></div>
       <div className={s.stack}>
         {total > 0 ? CELL_ORDER.map((k) => counts[k] ? (

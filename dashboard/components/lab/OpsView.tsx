@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 import type { LabPack } from "@/lib/lab/pack";
 import { itemTitle, stepsOf, stepTone, type Item, type Scenario } from "@/lib/lab/steps";
-import { KIOSK_SCREENS, shown, type ScreenChoice } from "@/lib/lab/tone";
+import { KIOSK_SCREENS, runTag, shown, type ScreenChoice } from "@/lib/lab/tone";
 import { cx, Pill, Tag, toneClass } from "./bits";
 import { Screenshot } from "./SimLabView";
 import s from "./lab.module.css";
@@ -67,7 +67,7 @@ function Tile({ n, pack, it, scenario, tick, stale }: { n: number; pack: LabPack
   const t = cur && !cur.beyond ? shown(stepTone(pack, cur), stale) : "none";
   return (
     <div className={s.tile} data-testid="lab-tile">
-      <div className={s.tileHd}><Pill tone="none">{n + 1}</Pill><b>{itemTitle(pack, it)}</b><Tag kind={it.kind === "run" ? "ver" : "sim"} /></div>
+      <div className={s.tileHd}><Pill tone="none">{n + 1}</Pill><b>{itemTitle(pack, it)}</b><Tag kind={it.kind === "run" ? runTag(pack, it.run) : "sim"} /></div>
       {it.kind === "run" && cur?.frame ? (
         <div className={s.tileBd}><Screenshot frame={cur.frame} /></div>
       ) : (
