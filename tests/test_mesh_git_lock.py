@@ -81,3 +81,18 @@ def test_a_long_path_keeps_its_lock_through_the_builder_cut(tmp_path):
 def test_a_short_message_is_cut_as_before():
     assert gl.clip("x" * 500) == "x" * 200
     assert gl.clip("  fatal: no  ") == "fatal: no"
+
+
+def test_a_path_inside_the_cut_whose_closing_quote_falls_past_it_keeps_its_lock():
+    """RA-9095 follow-up: clip() kept the cut whenever the path text sat inside the first 200
+    characters, but named_in() needs the closing quote too. A path ending at character 200 was
+    cut before its quote, so the lock was lost and the alert said work_not_kept (199 is the control)."""
+    head = "fatal: Unable to create '"
+    tail = "/.git/index.lock"
+    for end in (199, 200):  # 199: quote inside the cut; 200: quote just past it
+        path = "/r/" + "d" * (end - len(head) - len("/r/") - len(tail)) + tail
+        stderr = head + path + "': File exists.\n\nAnother git process seems to be running."
+        assert stderr.index(path) + len(path) == end and path in stderr[:200]
+        kept = gl.clip(stderr)
+        assert gl.named_in(kept) == path, (end, kept)
+        assert alert.code_for({"wip_error": "stage failed: " + kept}) == "stale_index_lock"

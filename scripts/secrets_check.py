@@ -34,6 +34,20 @@ import urllib.error
 import argparse
 import base64
 
+# UNI-2800: the one bank. Run as "python scripts/secrets_check.py", sys.path[0] is scripts/, not the repo root,
+# so put the root on the path (derived from __file__) first. Exit 2 is this script's "could not complete" code,
+# not 1 ("a secret was found"); when imported, the ImportError is left to the importer.
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+try:
+    from scripts.secret_bank import SECRETS_CHECK_PATTERNS as _SECRET_PATTERNS
+except ImportError as exc:
+    if __name__ == "__main__":
+        print(f"cannot load scripts.secret_bank: {exc}", file=sys.stderr)
+        sys.exit(2)
+    raise
+
 # ── CLI args ─────────────────────────────────────────────────────────────────
 parser = argparse.ArgumentParser(description="Pi-Dev-Ops secrets exposure check")
 parser.add_argument(
@@ -76,31 +90,7 @@ DRY_RUN = args.dry_run
 # ASK git about each item, so an ignored file fails loudly instead of vanishing.
 # ──────────────────────────────────────────────────────────────────────────────
 
-# ── Secret patterns (mirrors app/server/scanner.py _SECRET_PATTERNS) ─────────
-_SECRET_PATTERNS: list[tuple[str, str, str]] = [
-    (r"sk-ant-api[0-9A-Za-z\-_]{30,}", "Anthropic API key", "CRITICAL"),
-    (r"ghp_[0-9A-Za-z]{36}", "GitHub personal access token", "CRITICAL"),
-    (r"lin_api_[0-9A-Za-z]{40}", "Linear API key", "CRITICAL"),
-    (r"AKIA[0-9A-Z]{16}", "AWS access key ID", "CRITICAL"),
-    (r"sk-[a-zA-Z0-9]{48}", "OpenAI API key", "CRITICAL"),
-    (r"-----BEGIN (RSA|EC|DSA|OPENSSH) PRIVATE KEY-----", "Private key in source", "CRITICAL"),
-    (r"(?i)(password|passwd|pwd)\s*=\s*['\"][^'\"\n]{8,}['\"]", "Hardcoded password", "HIGH"),
-    (r"(?i)(secret|api_key|apikey|token)\s*=\s*['\"][^'\"\n]{8,}['\"]", "Hardcoded secret", "HIGH"),
-    (r"(?i)bearer\s+[0-9a-zA-Z\-._~+/]{20,}", "Bearer token in source", "HIGH"),
-    (r"(?i)(?:db|database)_?(?:url|uri|connection)\s*=\s*['\"]postgresql://[^'\"]+['\"]",
-     "DB connection string", "HIGH"),
-    # ── Added 2026-08-02. The previous ten shapes omitted the three with the most reach in
-    # this estate, so an all-clear could only ever have meant "clean for ten shapes":
-    #   - a Supabase service-role JWT bypasses RLS on every fenced production database; it is
-    #     the one key that makes row-level security irrelevant
-    #   - a live Stripe key is billing
-    #   - a Telegram bot token is the notification bus, which is also the approval channel
-    (r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}",
-     "JWT (Supabase service-role/anon key or similar)", "CRITICAL"),
-    (r"\b(sk|rk)_live_[0-9A-Za-z]{16,}", "Stripe LIVE secret key", "CRITICAL"),
-    (r"\b(sk|rk)_test_[0-9A-Za-z]{16,}", "Stripe test secret key", "HIGH"),
-    (r"\b\d{8,10}:AA[0-9A-Za-z_-]{32,}", "Telegram bot token", "CRITICAL"),
-]
+# ── Secret patterns: the list lives in scripts/secret_bank.py (UNI-2800), imported above under the old name ──
 
 # NOTE ON THE JWT PATTERN. It matches Supabase ANON keys too, which are public by design and
 # legitimately appear in NEXT_PUBLIC_* vars. That is deliberate: a regex cannot tell an anon

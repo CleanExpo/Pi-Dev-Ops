@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 from app.server import config_loader
 from app.server.scan_summary import summarise_project
+from scripts.secret_bank import SCANNER_PATTERNS as _SECRET_PATTERNS
 
 log = logging.getLogger("pi-ceo.scanner")
 
@@ -101,18 +102,8 @@ class ScanResult:
 
 # ─── secret / dangerous patterns ──────────────────────────────────────────────
 
-_SECRET_PATTERNS: list[tuple[str, str, str]] = [
-    (r"sk-ant-api[0-9A-Za-z\-_]{30,}", "Anthropic API key", "critical"),
-    (r"ghp_[0-9A-Za-z]{36}", "GitHub personal access token", "critical"),
-    (r"lin_api_[0-9A-Za-z]{40}", "Linear API key", "critical"),
-    (r"AKIA[0-9A-Z]{16}", "AWS access key ID", "critical"),
-    (r"sk-[a-zA-Z0-9]{48}", "OpenAI API key", "critical"),
-    (r"(?i)(password|passwd|pwd)\s*=\s*['\"][^'\"\n]{8,}['\"]", "Hardcoded password", "high"),
-    (r"(?i)(secret|api_key|apikey|token)\s*=\s*['\"][^'\"\n]{8,}['\"]", "Hardcoded secret", "high"),
-    (r"-----BEGIN (RSA|EC|DSA|OPENSSH) PRIVATE KEY-----", "Private key in source", "critical"),
-    (r"(?i)bearer\s+[0-9a-zA-Z\-._~+/]{20,}", "Bearer token in source", "high"),
-    (r"(?i)(?:db|database)_?(?:url|uri|connection)\s*=\s*['\"]postgresql://[^'\"]+['\"]", "DB connection string", "high"),
-]
+# The secret-pattern list lives in scripts/secret_bank.py (UNI-2800), the one owner. Same object, same order,
+# so finding titles, severities and fingerprints are unchanged.
 
 _DANGEROUS_PATTERNS: list[tuple[str, str, str]] = [
     (r"subprocess\.(?:run|Popen|call|check_output)\([^)]*shell\s*=\s*True", "shell=True subprocess", "high"),

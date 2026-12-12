@@ -47,6 +47,6 @@ def clip(text: str | None, cap: int = 200) -> str:
     named: then git's own lock line, whole, so named_in() still finds it."""
     text = (text or "").strip()
     path = named_in(text)
-    if path and path not in text[:cap]:
+    if path and named_in(text[:cap]) != path:  # the cut must keep the whole quoted path
         return f"Unable to create '{path}': File exists."
     return text[:cap]

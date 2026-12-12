@@ -15,8 +15,9 @@ fetched it.
 
 This closes that gap: enumerate every path ever added on any branch, keep the ones git
 ignores today, and scan every historical blob of each against `secrets_check.py`'s own
-pattern set. The patterns are extracted STATICALLY via `ast` rather than imported,
-because importing that module fires its CLI and its `.gitignore` auto-patch.
+pattern set. The patterns are extracted STATICALLY via `ast` from scripts/secret_bank.py
+(SECRETS_CHECK_PATTERNS, the list `secrets_check.py` now imports) rather than imported,
+because importing `secrets_check.py` fires its CLI and its `.gitignore` auto-patch.
 
 BOUND ON THE CLAIM — read before quoting a clean result. It means "no match for the ten
 shapes `secrets_check.py` knows". It does NOT mean "no secrets". Not covered, among
@@ -26,12 +27,15 @@ OpenRouter keys. Widen the pattern set there and this inherits it.
 Run: python scripts/secrets_history_check.py
 Exit: 0 clean · 1 hits found · 2 the scan could not read anything (not a clean result)
 """
+import os
 import subprocess
 import sys
 import ast
 import re
 
-REPO = "D:/Pi-Dev-Ops"
+# Derived from this file, never a fixed drive path: the old "D:/Pi-Dev-Ops" meant the scan could only run on one
+# Windows machine, and on any other it died with FileNotFoundError before reading a thing (UNI-2800 S1-AC-10).
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def sh(args, inp=None):
@@ -41,17 +45,17 @@ def sh(args, inp=None):
 
 
 def load_patterns():
-    """Extract _SECRET_PATTERNS from secrets_check.py without executing it."""
-    src = open(f"{REPO}/scripts/secrets_check.py", encoding="utf-8").read()
+    """Extract SECRETS_CHECK_PATTERNS from scripts/secret_bank.py without importing it."""
+    src = open(f"{REPO}/scripts/secret_bank.py", encoding="utf-8").read()
     for node in ast.walk(ast.parse(src)):
         target = None
         if isinstance(node, ast.AnnAssign):
             target = getattr(node.target, "id", "")
         elif isinstance(node, ast.Assign) and node.targets:
             target = getattr(node.targets[0], "id", "")
-        if target == "_SECRET_PATTERNS":
+        if target == "SECRETS_CHECK_PATTERNS":
             return ast.literal_eval(node.value)
-    raise SystemExit("FAIL: could not extract _SECRET_PATTERNS from secrets_check.py")
+    raise SystemExit("FAIL: could not extract SECRETS_CHECK_PATTERNS from scripts/secret_bank.py")
 
 
 PLACEHOLDER = re.compile(
