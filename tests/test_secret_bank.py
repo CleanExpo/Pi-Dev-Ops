@@ -132,8 +132,8 @@ def test_every_bank_entry_compiles_and_matches_its_own_sample():
 @pytest.mark.parametrize("header", KEY_HEADERS)
 def test_key_block_pattern_takes_header_body_and_end(header):
     text, secret = key_block(header)
-    cut = re.sub(expected.KEY_BLOCK, "[X]", "before " + text + " after")
-    assert cut == "before [X] after"
+    cut = re.sub(expected.KEY_BLOCK, "[X]", "before " + text + " tail\nafter")  # the END line is taken whole
+    assert cut == "before [X]\nafter"
     assert secret not in cut
 
 

@@ -154,7 +154,7 @@ def _text_of(tmp_path, field, name):
 
 def test_a_private_key_block_ends_only_at_an_end_line_of_its_own_type(tmp_path):
     head = "-----BEGIN RSA PRIVATE KEY-----\nSYNTHbodyAAAA\n-----END EC PRIVATE KEY-----\nSYNTHKEYTAILMARKER0001\n"
-    closed = _text_of(tmp_path, "before " + head + "-----END RSA PRIVATE KEY----- SYNTHafterMARK", "k1.jsonl")
+    closed = _text_of(tmp_path, "before " + head + "-----END RSA PRIVATE KEY-----\nSYNTHafterMARK", "k1.jsonl")
     assert "SYNTHKEYTAILMARKER0001" not in closed and "SYNTHafterMARK" in closed
     unclosed = _text_of(tmp_path, "before " + head + "SYNTHKEYTAILMARKER0002 to the end", "k2.jsonl")
     assert "SYNTHKEYTAILMARKER" not in unclosed and "before" in unclosed
@@ -171,7 +171,7 @@ def test_a_connection_uri_is_redacted_whatever_the_length_of_its_parts(tmp_path,
 
 def test_no_redaction_pattern_has_an_upper_bound_that_a_longer_secret_escapes():
     """The class behind both findings above: a quantifier {m,n} on a secret part exempts every longer secret."""
-    allowed = {r"[a-z0-9+.-]{1,20}"}  # the URI scheme name, not secret material
+    allowed = {r"[a-z0-9+.-]{0,20}"}  # the URI scheme name, not secret material
     for pattern, tag in bank.REDACTION_BANK:
         for found in re.finditer(r"(\[[^\]]*\]|\.)\{\d+,\d+\}", pattern):
             assert found.group(0) in allowed, (tag, found.group(0))
@@ -210,3 +210,23 @@ def test_only_an_end_line_of_its_own_type_closes_a_private_key_block(tmp_path, f
     field = "-----BEGIN RSA PRIVATE KEY-----\nSYNTHbody\n" + forged + "\nSYNTHKEYTAIL0003\n   -----END RSA PRIVATE KEY-----\nSYNTHafter"
     stored = _text_of(tmp_path, field, "f.jsonl")
     assert "SYNTHKEYTAIL" not in stored and "SYNTHafter" in stored
+
+
+SHAPES = {  # pre-round-3 probes: each leaked through the round-2 patterns
+    "uri-empty-user": "redis://:SYNTHPWMARK@host:6379/0",
+    "uri-glued-underscore": "x_postgres://u:SYNTHPWMARK@h/db",
+    "uri-glued-digit": "9postgres://u:SYNTHPWMARK@h/db",
+    "uri-quote-in-password": "postgres://u:SYNTHPW'SYNTHPWMARK@h/db",
+    "uri-dquote-in-password": 'postgres://u:SYNTHPW"SYNTHPWMARK@h/db',
+    "uri-angle-in-password": "postgres://u:SYNTHPW<SYNTHPWMARK@h/db",
+    "uri-token-as-user": "https://SYNTHPWMARK@git.example/repo",
+    "key-tail-on-end-line": "-----BEGIN RSA PRIVATE KEY-----\nSYNTHbody\n-----END RSA PRIVATE KEY-----SYNTHPWMARK",
+    "key-lowercase-label": "-----BEGIN rsa PRIVATE KEY-----\nSYNTHPWMARK\n-----END rsa PRIVATE KEY-----",
+    "key-pgp-block": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nSYNTHPWMARK\n-----END PGP PRIVATE KEY BLOCK-----",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(SHAPES))
+def test_every_credential_shape_of_the_two_additions_is_redacted(tmp_path, shape):
+    stored = _text_of(tmp_path, "lead " + SHAPES[shape] + "\nSYNTHnextline", shape + ".jsonl")
+    assert "SYNTHPWMARK" not in stored and "SYNTHnextline" in stored

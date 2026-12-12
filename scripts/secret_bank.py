@@ -81,11 +81,12 @@ SECRETS_CHECK_PATTERNS: list[tuple[str, str, str]] = [
 ]
 
 # -- REDACTION_BANK (UNI-2800 L3): used only by mesh/run_steps.py. A plain literal, in this order. --
-# 1-2 are the additions: a private-key block through the END line of its own key type (or to the end of the
-# field when there is none). Only a line that starts, after spaces, with that END header closes it: an END
-# header of another type, or one mid-line, does not (UNI-2800 review rounds 1-2). Then an unquoted
-# scheme://user:password@host URI. The URI parts carry no upper bound: a bound exempts every longer secret
-# (UNI-2800 review round 1). Each part excludes the next separator, so the match stays linear in time.
+# 1-2 are the additions (UNI-2800, reshaped in review rounds 1-3 so the pattern is the whole credential shape):
+# a PEM block whose label holds PRIVATE KEY, any case, through the rest of the END line of the same label; only a
+# line that starts (after spaces) with that END header closes it, otherwise it runs to the end of the field. Then a
+# URI with userinfo: scheme://<anything but whitespace or '/'>@host, no word boundary (a glued prefix still
+# matches its suffix) and no bound on any secret part. userinfo stops at '/' as RFC 3986 says, which also keeps
+# every scan short: the match is linear in time.
 # 3 onward: each TRANSCRIPT_PATTERNS entry with its own tag, then each SECRETS_CHECK_PATTERNS regex not
 # already present, under a tag written here. SCANNER_PATTERNS adds none: all ten are in the list above.
 # The two JWT entries are the linear-time form of their detection pattern (UNI-2800 review): the plain form
@@ -94,8 +95,8 @@ SECRETS_CHECK_PATTERNS: list[tuple[str, str, str]] = [
 # (a lookahead capture, replayed by backreference, is an atomic group in Python 3.9) and covers every original
 # match: it redacts the whole token, glued prefix included. tests/test_secret_bank.py checks both properties.
 REDACTION_BANK: list[tuple[str, str]] = [
-    (r"(?s)-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY-----.*?(?:\n[ \t]*-----END \1PRIVATE KEY-----|\Z)", "PRIVATE_KEY_BLOCK"),
-    (r"(?i)\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\x27\x22<>]+:[^\s@\x27\x22<>/]+@[^\s\x27\x22<>]+", "CONNECTION_URI"),
+    (r"(?si)-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY((?: [A-Z0-9]+)*)-----.*?(?:\n[ \t]*-----END \1PRIVATE KEY\2-----[^\n]*|\Z)", "PRIVATE_KEY_BLOCK"),
+    (r"(?i)[a-z][a-z0-9+.-]{0,20}://[^\s/]*@[^\s\x27\x22<>]*", "CONNECTION_URI"),
     (r"sk-ant-oat[0-9A-Za-z\-_]{20,}", "ANTHROPIC_OAUTH"),
     (r"sk-ant-api[0-9A-Za-z\-_]{20,}", "ANTHROPIC_API"),
     (r"AIza[0-9A-Za-z\-_]{20,}", "GOOGLE_API"),
