@@ -54,6 +54,7 @@ export function BrowserChrome({ tab, url, kind, children }: { tab: string; url: 
   );
 }
 
+/** Step marks. The tick is not here: it follows green, so stepGlyph in lib/lab/steps.ts owns it. */
 export const GLYPH: Record<string, string> = {
-  pass: "✓", proven: "✓", fail: "✕", gap: "!", halt: "■", unmeasured: "?", assumed: "·", elsewhere: "✓",
+  fail: "✕", gap: "!", halt: "■", unmeasured: "?", assumed: "·",
 };

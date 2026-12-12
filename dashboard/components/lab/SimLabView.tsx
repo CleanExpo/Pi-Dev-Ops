@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 
 import { frameSrc, num, pct, secs } from "@/lib/lab/format";
 import type { LabPack } from "@/lib/lab/pack";
-import { expected, itemTitle, stepsOf, stepTone, subline, type Item, type Scenario, type StepView } from "@/lib/lab/steps";
+import { expected, itemTitle, stepGlyph, stepsOf, stepTone, subline, type Item, type Scenario, type StepView } from "@/lib/lab/steps";
 import { cellMeaning, cellTone, cellWord, cellWords, runTag, shown, tone } from "@/lib/lab/tone";
 import { BrowserChrome, cx, GLYPH, Tag, toneClass } from "./bits";
 import s from "./lab.module.css";
@@ -72,7 +72,7 @@ export function SimLabView({ pack, items, item, step, scenario, stale, onItem, o
             <li key={i}>
               <button className={cx(s.st, toneClass(shown(stepTone(pack, x), stale)), x.cls === "unmeasured" && s.dashed, x.beyond && s.beyond)}
                 aria-current={i === step} data-step-class={x.cls} onClick={() => { setPlaying(false); onStep(i); }}>
-                <span className={s.ic}>{GLYPH[x.cls] ?? ""}</span>
+                <span className={s.ic}>{stepGlyph(pack, x, GLYPH)}</span>
                 <span><b>{i + 1}. {x.title}</b><small>{subline(x, it, pack)}</small></span>
               </button>
             </li>
@@ -121,7 +121,7 @@ function ThisStep({ pack, it, cur, step, total, scenario, stale }: { pack: LabPa
   const t = shown(stepTone(pack, cur), stale);
   let chip: string;
   if (it.kind === "run") {
-    chip = ({ pass: "✓ Passed", fail: "✕ Failed", gap: "! Known gap", elsewhere: "Passed on another commit", unmapped: "Passed, not on the map" } as Record<string, string>)[cur.cls] ?? "? Not measured";
+    chip = ({ pass: t === "ok" ? "✓ Passed" : "Passed", fail: "✕ Failed", gap: "! Known gap", elsewhere: "Passed on another commit", unmapped: "Passed, not on the map" } as Record<string, string>)[cur.cls] ?? "? Not measured";
   } else {
     chip = cur.beyond ? "Not reached" : cur.halted ? "■ Stopped" : cur.status === "proven" ? (t === "ok" ? "✓ Proven" : cellWord(pack, c)) : cur.status === "none" ? "No proof needed" : "Assumed";
   }

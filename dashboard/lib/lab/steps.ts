@@ -116,6 +116,12 @@ export function stepsOf(pack: LabPack, it: Item | undefined, scenario: Scenario)
  * (stepsOf already turns any other pass into "elsewhere"). A simulated row that says
  * "proven" borrows its colour from the cell, so the proof linkage applies there too.
  */
+/** The mark beside a step. The tick shows only when the step is green (stepTone). */
+export function stepGlyph(pack: LabPack, x: StepView, marks: Record<string, string>): string {
+  if (stepTone(pack, x) === "ok") return "\u2713";
+  return marks[x.cls] ?? "\u00b7";
+}
+
 export function stepTone(pack: LabPack, x: StepView): Tone {
   if (x.cls === "pass") return runPassTone(pack, x.runCommit, x.cell);
   if (x.cls === "proven") return cellTone(pack, pack.cells[x.cell]);

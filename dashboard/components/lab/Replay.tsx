@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 
 import { clock, frameSrc } from "@/lib/lab/format";
 import type { LabPack } from "@/lib/lab/pack";
-import { SCENARIOS, stepTone, timeModel, type Item, type Scenario, type StepView } from "@/lib/lab/steps";
+import { SCENARIOS, stepGlyph, stepTone, timeModel, type Item, type Scenario, type StepView } from "@/lib/lab/steps";
 import { shown } from "@/lib/lab/tone";
 import { cx, GLYPH, toneClass } from "./bits";
 import s from "./lab.module.css";
@@ -78,7 +78,7 @@ export function Replay({ pack, it, st, step, scenario, stale, playing, speed, on
               <button key={k} className={cx(s.th, x.beyond && s.beyond)} aria-current={k === step} onClick={() => onStep(k)}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- data: URL thumbnails only */}
                 <span className={s.im}>{src ? <img alt="" loading="lazy" src={src} /> : x.cell || "no screenshot"}</span>
-                <span className={s.cap}><span>{k + 1}. {x.title}</span><b className={cx(s.g, toneClass(t) || s.tNone)}>{GLYPH[x.cls] ?? "○"}</b></span>
+                <span className={s.cap}><span>{k + 1}. {x.title}</span><b className={cx(s.g, toneClass(t) || s.tNone)}>{stepGlyph(pack, x, GLYPH)}</b></span>
               </button>
             );
           })}

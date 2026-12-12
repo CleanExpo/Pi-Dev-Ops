@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { barPos } from "@/lib/lab/format";
 import { checkPack, fileOutcome, PACK_SCHEMA, type LabPack } from "@/lib/lab/pack";
-import { buildItems, stepsOf, stepTone, subline } from "@/lib/lab/steps";
+import { buildItems, stepGlyph, stepsOf, stepTone, subline } from "@/lib/lab/steps";
 import { cellMeaning, cellTag, countsTag, provenTotalTone, runTag, tone } from "@/lib/lab/tone";
 
 const COMMIT = "a".repeat(40);
@@ -117,5 +117,22 @@ describe("class proof claim without linked evidence: VERIFIED comes only from th
       const src = readFileSync(join(dir, f), "utf8");
       expect(/"ver"|\(verified\)/i.test(src), `${f} labels something verified itself`).toBe(false);
     }
+  });
+});
+
+describe("class proof claim without linked evidence: the tick follows green", () => {
+  const marks = { fail: "x" };
+  it("no tick for a pass on another commit, a pass off the map, or an unlinked proven step", () => {
+    const other = pack({ runs: [{ id: "r", commit: "b".repeat(40), steps: [{ cell: "home/buy", result: "pass" }] }] });
+    const ghost = pack({ runs: [{ id: "r", commit: COMMIT, steps: [{ cell: "ghost", result: "pass" }] }] });
+    for (const p of [other, ghost]) {
+      const [st] = stepsOf(p, buildItems(p)[0], "pessimistic");
+      expect(stepGlyph(p, st, marks)).not.toBe("✓");
+    }
+  });
+  it("a linked pass on the pack's commit gets the tick", () => {
+    const p = pack({ runs: [{ id: "r", commit: COMMIT, steps: [{ cell: "home/buy", result: "pass" }] }] });
+    const [st] = stepsOf(p, buildItems(p)[0], "pessimistic");
+    expect(stepGlyph(p, st, marks)).toBe("✓");
   });
 });
