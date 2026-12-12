@@ -20,6 +20,7 @@ import logging
 import math
 import os
 import sqlite3
+import threading
 import time
 import uuid
 from datetime import UTC, datetime
@@ -29,6 +30,10 @@ log = logging.getLogger(__name__)
 DEFAULT = "~/.local/state/jev/spend.sqlite"
 REFUSALS = "spend-refusals.jsonl"
 TIMEOUT_S = 10.0
+# One lock for every ledger write in this process (UNI-3550). SQLite's busy wait sleeps and retries, it does not
+# queue, so 8 threads could starve one writer past TIMEOUT_S. Threads queue here instead. Separate processes
+# still wait on SQLite's TIMEOUT_S (a named limit).
+_WRITE_LOCK = threading.Lock()
 SCHEMA = ("CREATE TABLE IF NOT EXISTS calls (id INTEGER PRIMARY KEY, day TEXT NOT NULL, caller TEXT NOT NULL, "
           "reserved_usd REAL NOT NULL, actual_usd REAL, input_tokens INTEGER, status TEXT NOT NULL, created_at TEXT NOT NULL, "
           "call_id TEXT)")
@@ -159,18 +164,19 @@ def reserve_call(caller: str, reserved_usd: float, call_id: str | None = None) -
         target = ledger_path()
         cap = daily_cap()
         day, created = _stamp()
-        with contextlib.closing(_connect(target)) as db:
-            db.execute("BEGIN IMMEDIATE")
-            spent = db.execute("SELECT COALESCE(SUM(COALESCE(actual_usd, reserved_usd)), 0) FROM calls WHERE day=?",
-                               (day,)).fetchone()[0]
-            if cap is not None and spent + reserved_usd > cap:
-                db.execute("ROLLBACK")
-                _note("cap_reached", caller, None)
-                raise SpendCapReached(f"daily Jev cap ${cap} reached")
-            row = db.execute("INSERT INTO calls(day, caller, reserved_usd, status, created_at, call_id) "
-                             "VALUES (?, ?, ?, 'attempted', ?, ?)",
-                             (day, caller, float(reserved_usd), created, call_id)).lastrowid
-            db.execute("COMMIT")
+        with _WRITE_LOCK:
+            with contextlib.closing(_connect(target)) as db:
+                db.execute("BEGIN IMMEDIATE")
+                spent = db.execute("SELECT COALESCE(SUM(COALESCE(actual_usd, reserved_usd)), 0) FROM calls WHERE day=?",
+                                   (day,)).fetchone()[0]
+                if cap is not None and spent + reserved_usd > cap:
+                    db.execute("ROLLBACK")
+                    _note("cap_reached", caller, None)
+                    raise SpendCapReached(f"daily Jev cap ${cap} reached")
+                row = db.execute("INSERT INTO calls(day, caller, reserved_usd, status, created_at, call_id) "
+                                 "VALUES (?, ?, ?, 'attempted', ?, ?)",
+                                 (day, caller, float(reserved_usd), created, call_id)).lastrowid
+                db.execute("COMMIT")
         return int(row), call_id
     except SpendCapReached:
         raise
@@ -187,7 +193,7 @@ def finish(row: int, status: str, actual_usd: float | None = None, input_tokens:
     id alone can overwrite a different call's amount. A settle that matches no row is reported, not assumed."""
     where, key = ("id=? AND call_id=?", (row, call_id)) if call_id is not None else ("id=?", (row,))
     try:
-        with contextlib.closing(_connect(ledger_path())) as db:
+        with _WRITE_LOCK, contextlib.closing(_connect(ledger_path())) as db:
             hit = db.execute(f"UPDATE calls SET status=?, actual_usd=?, input_tokens=? WHERE {where}",
                              (status, actual_usd, input_tokens, *key)).rowcount
         if hit != 1:
