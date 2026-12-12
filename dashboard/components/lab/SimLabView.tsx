@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { frameSrc, num, pct, secs } from "@/lib/lab/format";
 import type { LabPack } from "@/lib/lab/pack";
 import { expected, itemTitle, stepsOf, stepTone, subline, type Item, type Scenario, type StepView } from "@/lib/lab/steps";
-import { cellTone, cellWord, cellWords, shown, tone } from "@/lib/lab/tone";
+import { cellMeaning, cellTone, cellWord, cellWords, shown, tone } from "@/lib/lab/tone";
 import { BrowserChrome, cx, GLYPH, Tag, toneClass } from "./bits";
 import s from "./lab.module.css";
 import { Replay } from "./Replay";
@@ -73,7 +73,7 @@ export function SimLabView({ pack, items, item, step, scenario, stale, onItem, o
               <button className={cx(s.st, toneClass(shown(stepTone(pack, x), stale)), x.cls === "unmeasured" && s.dashed, x.beyond && s.beyond)}
                 aria-current={i === step} data-step-class={x.cls} onClick={() => { setPlaying(false); onStep(i); }}>
                 <span className={s.ic}>{GLYPH[x.cls] ?? ""}</span>
-                <span><b>{i + 1}. {x.title}</b><small>{subline(x, it)}</small></span>
+                <span><b>{i + 1}. {x.title}</b><small>{subline(x, it, pack)}</small></span>
               </button>
             </li>
           ))}
@@ -121,7 +121,7 @@ function ThisStep({ pack, it, cur, step, total, scenario, stale }: { pack: LabPa
   const t = shown(stepTone(pack, cur), stale);
   let chip: string;
   if (it.kind === "run") {
-    chip = ({ pass: "✓ Passed", fail: "✕ Failed", gap: "! Known gap", elsewhere: "Passed on another commit" } as Record<string, string>)[cur.cls] ?? "? Not measured";
+    chip = ({ pass: "✓ Passed", fail: "✕ Failed", gap: "! Known gap", elsewhere: "Passed on another commit", unmapped: "Passed, not on the map" } as Record<string, string>)[cur.cls] ?? "? Not measured";
   } else {
     chip = cur.beyond ? "Not reached" : cur.halted ? "■ Stopped" : cur.status === "proven" ? (t === "ok" ? "✓ Proven" : cellWord(pack, c)) : cur.status === "none" ? "No proof needed" : "Assumed";
   }
@@ -154,7 +154,7 @@ function ThisStep({ pack, it, cur, step, total, scenario, stale }: { pack: LabPa
             <h3>Evidence</h3>
             <div className={cx(s.box, boxTone === "bad" && s.boxBad, boxTone === "warn" && s.boxWarn)}>
               {cur.beyond ? `Not reached in the ${scenario} scenario: this customer was stopped at step ${(cur.stopAt ?? 0) + 1}.`
-                : `${cur.halted ? `Stopped here in the ${scenario} scenario, because ` : cur.status !== "proven" && cur.status !== "none" ? `The ${scenario} scenario lets this through, although ` : "The customer carries on: "}${cellWords(cur.status)}.`}
+                : `${cur.halted ? `Stopped here in the ${scenario} scenario, because ` : cur.status !== "proven" && cur.status !== "none" ? `The ${scenario} scenario lets this through, although ` : "The customer carries on: "}${cur.status === "proven" ? cellMeaning(pack, c) : cellWords(cur.status)}.`}
               {c?.note ? <div className={s.ref}>{c.note}</div> : null}
             </div>
             <div className={s.box}><div className={s.rows}>

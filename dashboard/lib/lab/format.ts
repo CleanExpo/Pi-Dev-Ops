@@ -34,6 +34,11 @@ export function frameSrc(frame: unknown): string | null {
 
 /* ---------------- number formatting ---------------- */
 
+/** A share as a CSS position from 0% to 100%, or null when the pack does not give it. */
+export function barPos(x: unknown): string | null {
+  return typeof x === "number" && Number.isFinite(x) ? `${Math.min(100, Math.max(0, 100 * x)).toFixed(1)}%` : null;
+}
+
 export function pct(x: unknown, d = 1): string {
   return typeof x === "number" && Number.isFinite(x) ? `${(100 * x).toFixed(d)}%` : "not given";
 }

@@ -4,10 +4,10 @@
 
 import { useState } from "react";
 
-import { frameSrc, num, pct } from "@/lib/lab/format";
+import { barPos, frameSrc, num, pct } from "@/lib/lab/format";
 import type { LabPack, QueueRow } from "@/lib/lab/pack";
 import { cellBrief, evidenceStep, expected, opOf } from "@/lib/lab/steps";
-import { CELL_ORDER, cellTone, cellWord, cellWords, isDashed, shown, tone } from "@/lib/lab/tone";
+import { barTone, CELL_ORDER, cellMeaning, cellTone, cellWord, cellWords, gateTone, isDashed, provenTotalTone, shown, tone, type Tone } from "@/lib/lab/tone";
 import { cx, Dot, Pill, Tag, toneClass } from "./bits";
 import s from "./lab.module.css";
 
@@ -30,7 +30,7 @@ export function RecoveryView({ pack, stale, pick, onPick, onCopy }: Props) {
                   <tr key={r.cell} className={s.row} tabIndex={0} aria-selected={pick === r.cell}
                     onClick={() => onPick(r.cell)} onKeyDown={(e) => { if (e.key === "Enter") onPick(r.cell); }}>
                     <td className={s.mono}>{r.cell}</td><td>{r.label ?? "not given"}</td><td>{r.rank ?? "not given"}</td>
-                    <td><Pill tone={shown(c ? cellTone(pack, c) : tone(r.status), stale)}>{c ? cellWord(pack, c) : "not on the map"}</Pill></td>
+                    <td><Pill tone={shown(cellTone(pack, c), stale)}>{c ? cellWord(pack, c) : "not on the map"}</Pill></td>
                     <td className={s.num}>{num(r.at_risk)}</td><td className={s.num}>{num(r[stopKey])}</td>
                   </tr>
                 );
@@ -54,7 +54,7 @@ export function RecoveryView({ pack, stale, pick, onPick, onCopy }: Props) {
                 <tbody>
                   {(pack.bar.gates ?? []).map((g, i) => (
                     <tr key={g.id ?? i}>
-                      <td><Pill tone={shown(tone(g.result), stale)}>{g.result ?? "not given"}</Pill></td>
+                      <td><Pill tone={shown(gateTone(g.result), stale)}>{g.result ?? "not given"}</Pill></td>
                       <td>{g.says || g.id || "not given"}</td><td className={s.mono}>{g.text ?? ""}</td>
                       <td className={cx(s.mono, s.dim)}>{g.result === "PASS" ? "" : g.detail ?? ""}</td>
                     </tr>
@@ -88,7 +88,7 @@ function Detail({ pack, pick, stale, onCopy }: { pack: LabPack; pick: string | n
   return (
     <div className={s.tcard} data-testid="lab-cell-detail">
       <div className={s.thead}><h2 className={s.k}>Cell {pick}</h2><Pill tone={shown(cellTone(pack, c), stale)}>{cellWord(pack, c)}</Pill></div>
-      <p style={{ margin: "0 0 8px" }}><b>{x.state.title ?? ""}.</b> {x.op?.label ?? ""}. In short: {cellWords(c.status)}.</p>
+      <p style={{ margin: "0 0 8px" }}><b>{x.state.title ?? ""}.</b> {x.op?.label ?? ""}. In short: {cellMeaning(pack, c)}.</p>
       <div className={cx(s.box, s.boxExp)} style={{ marginBottom: 8 }}><b>Expected.</b> {expected(pack, pick) || "not given"}</div>
       <div className={s.kv}>
         <span>Ship-blocking rank</span><b>{c.rank ?? "not given"}</b>
@@ -118,9 +118,9 @@ function BarCard({ pack, stale }: { pack: LabPack; stale: boolean }) {
   const met = b.met === true ? "MET" : b.met === false ? "NOT MET" : "UNKNOWN";
   return (
     <div className={s.tcard}>
-      <div className={s.thead}><h2 className={s.k}>Lab bar</h2><Pill tone={shown(met === "MET" ? "ok" : met === "NOT MET" ? "bad" : "none", stale)}>{met}</Pill></div>
+      <div className={s.thead}><h2 className={s.k}>Lab bar</h2><Pill tone={shown(barTone(b.met), stale)}>{met}</Pill></div>
       <div className={s.big}>{num(b.passed)}<span className={s.dim} style={{ fontSize: 15 }}> of {num(b.total)} gates</span></div>
-      <div className={s.gchips}>{gates.map((g, i) => <i key={g.id ?? i} className={cx(toneClass(shown(tone(g.result), stale)), isDashed(g.result) && s.dashed)} title={`${g.result}: ${g.says || g.id} (${g.text ?? ""})`} />)}</div>
+      <div className={s.gchips}>{gates.map((g, i) => <i key={g.id ?? i} className={cx(toneClass(shown(gateTone(g.result), stale)), isDashed(g.result) && s.dashed)} title={`${g.result}: ${g.says || g.id} (${g.text ?? ""})`} />)}</div>
       <div className={s.muted} style={{ fontSize: 13 }}>{n("PASS")} pass · {n("FAIL")} fail · {n("UNKNOWN")} not measured</div>
       <p className={s.dim} style={{ margin: "8px 0 0", fontSize: 11 }}>Meeting the lab bar is not a release decision. That verdict is readiness-architect&apos;s, then Phill&apos;s.</p>
     </div>
@@ -132,18 +132,18 @@ function BandCard({ pack }: { pack: LabPack }) {
   const sim = pack.sim;
   const bd = sim?.band;
   if (!sim || !bd) return <div className={s.tcard}><div className={s.thead}><h2 className={s.k}>Customers who finish</h2></div><p className={s.muted}>No simulation in this pack.</p></div>;
-  const x = (v: number | undefined) => `${typeof v === "number" ? Math.min(100, Math.max(0, 100 * v)).toFixed(1) : 0}%`;
-  const width = typeof bd.high === "number" && typeof bd.low === "number" ? Math.max(0, bd.high - bd.low) : 0;
+  // A bound the pack does not give draws no marker: absent is not zero.
+  const lo = barPos(bd.low), hi = barPos(bd.high), ceil = barPos(bd.ceiling);
+  const width = typeof bd.high === "number" && typeof bd.low === "number" ? barPos(Math.max(0, bd.high - bd.low)) : null;
   return (
     <div className={s.tcard} data-testid="lab-band">
       <div className={s.thead}><h2 className={s.k}>Customers who finish</h2><Tag kind="sim" /></div>
       <div className={s.band}>
         <div className={s.rail} />
-        <div className={s.span} style={{ left: x(bd.low), width: x(width) }} />
-        <div className={cx(s.tick, s.tickC)} style={{ left: x(bd.ceiling) }} title="The ceiling" />
-        <div className={s.tick} style={{ left: x(bd.low) }} /><div className={s.tick} style={{ left: x(bd.high) }} />
-        <div className={s.lab} style={{ left: x(bd.low), top: 30 }}>{pct(bd.low, 0)}</div>
-        <div className={s.lab} style={{ left: x(bd.high), top: 30 }}>{pct(bd.high, 0)}</div>
+        {lo && width ? <div className={s.span} style={{ left: lo, width }} /> : null}
+        {ceil ? <div className={cx(s.tick, s.tickC)} style={{ left: ceil }} title="The ceiling" /> : null}
+        {lo ? <><div className={s.tick} style={{ left: lo }} /><div className={s.lab} style={{ left: lo, top: 30 }}>{pct(bd.low, 0)}</div></> : null}
+        {hi ? <><div className={s.tick} style={{ left: hi }} /><div className={s.lab} style={{ left: hi, top: 30 }}>{pct(bd.high, 0)}</div></> : null}
       </div>
       <div className={s.kv}>
         <span>If everything worked (the ceiling)</span><b>{pct(bd.ceiling)}</b>
@@ -162,18 +162,18 @@ function EvidenceCard({ pack, stale }: { pack: LabPack; stale: boolean }) {
   const counts = pack.counts;
   if (!counts) return <div className={s.tcard}><div className={s.thead}><h2 className={s.k}>Evidence by cell</h2><Tag kind="ver" /></div><p className={s.muted}>This pack carries no counts, so how much is proven is unknown.</p></div>;
   const total = CELL_ORDER.reduce((a, k) => a + (counts[k] ?? 0), 0);
-  const tones = { proven: pack.commit ? "ok" : "none", defect: "bad", gap: "warn" } as const;
+  const tones: Record<string, Tone> = { proven: provenTotalTone(pack), defect: tone("defect"), gap: tone("gap") };
   return (
     <div className={s.tcard}>
       <div className={s.thead}><h2 className={s.k}>Evidence by cell</h2><Tag kind="ver" /></div>
       <div className={s.big}>{num(counts.proven)}<span className={s.dim} style={{ fontSize: 15 }}> of {num(total)} proven, as the lab counted them</span></div>
       <div className={s.stack}>
         {total > 0 ? CELL_ORDER.map((k) => counts[k] ? (
-          <i key={k} className={cx(toneClass(shown((tones as Record<string, "ok" | "bad" | "warn" | "none">)[k] ?? "none", stale)), k === "unmeasured" && s.dashed)} style={{ width: `${(100 * counts[k]) / total}%` }} title={`${counts[k]} ${k}`} />
+          <i key={k} className={cx(toneClass(shown(tones[k] ?? "none", stale)), k === "unmeasured" && s.dashed)} style={{ width: `${(100 * counts[k]) / total}%` }} title={`${counts[k]} ${k}`} />
         ) : null) : null}
       </div>
       <div className={s.legend}>
-        {CELL_ORDER.map((k) => counts[k] ? <span key={k} title={cellWords(k)}><Dot tone={shown((tones as Record<string, "ok" | "bad" | "warn" | "none">)[k] ?? "none", stale)} dashed={k === "unmeasured"} />{counts[k]} {k}</span> : null)}
+        {CELL_ORDER.map((k) => counts[k] ? <span key={k} title={cellWords(k)}><Dot tone={shown(tones[k] ?? "none", stale)} dashed={k === "unmeasured"} />{counts[k]} {k}</span> : null)}
       </div>
     </div>
   );

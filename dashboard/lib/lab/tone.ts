@@ -8,12 +8,15 @@ import type { LabCell, LabPack } from "./pack";
 
 export type Tone = "ok" | "bad" | "warn" | "halt" | "none";
 const TONE: Record<string, Tone> = {
-  pass: "ok", proven: "ok", PASS: "ok", goal: "ok",
   fail: "bad", defect: "bad", FAIL: "bad", blocked: "bad",
   gap: "warn",
   halt: "halt",
 };
-/** Allow-list: any word not listed, including one the lab adds later, is neutral. */
+/**
+ * Allow-list for warning colours. It never returns "ok": no pack word is green on its own
+ * (review round 1, 12/12/2026). Green comes only from the proof functions below:
+ * cellTone, runPassTone, gateTone, barTone and provenTotalTone. Components never pick it.
+ */
 export function tone(word: unknown): Tone {
   return typeof word === "string" && Object.prototype.hasOwnProperty.call(TONE, word) ? TONE[word] : "none";
 }
@@ -35,8 +38,28 @@ export function cellProven(pack: LabPack, cell: LabCell | undefined): boolean {
 /** Colour for a cell's status word, with the proof linkage applied. */
 export function cellTone(pack: LabPack, cell: LabCell | undefined): Tone {
   if (!cell) return "none";
-  const t = tone(cell.status);
-  return t === "ok" && !cellProven(pack, cell) ? "none" : t;
+  return cellProven(pack, cell) ? "ok" : tone(cell.status);
+}
+
+/** A recorded pass is green only on the pack's commit and only for a cell on the map. */
+export function runPassTone(pack: LabPack, runCommit: string | undefined, cellId: string): Tone {
+  return !!pack.commit && runCommit === pack.commit && Object.prototype.hasOwnProperty.call(pack.cells, cellId) ? "ok" : "none";
+}
+
+/** A lab bar gate the lab itself measured as PASS. */
+export function gateTone(result: unknown): Tone {
+  return result === "PASS" ? "ok" : tone(result);
+}
+export function barTone(met: unknown): Tone {
+  return met === true ? "ok" : met === false ? "bad" : "none";
+}
+
+/** The lab's proven total is green only when the linked proven cells on the map account for it. */
+export function provenTotalTone(pack: LabPack): Tone {
+  const n = pack.counts?.proven;
+  if (typeof n !== "number" || n < 1) return "none";
+  const linked = Object.values(pack.cells).filter((c) => cellProven(pack, c)).length;
+  return linked === n ? "ok" : "none";
 }
 
 /** The status word as shown, so a neutral "proven" never reads like proof. */
@@ -61,6 +84,12 @@ export const CELL_WORDS: Record<string, string> = {
   defect: "it is failing in the latest run",
   none: "there is nothing to prove here",
 };
+/** What a cell's status means, with the proof linkage applied to the words too. */
+export function cellMeaning(pack: LabPack, cell: LabCell | undefined): string {
+  if (!cell) return "it is not on the map";
+  if (cell.status === "proven" && !cellProven(pack, cell)) return "it is marked proven, but no pass on this commit is linked to it";
+  return cellWords(cell.status);
+}
 export function cellWords(status: unknown): string {
   return typeof status === "string" && CELL_WORDS[status] ? CELL_WORDS[status] : "its status is not one the lab defines";
 }

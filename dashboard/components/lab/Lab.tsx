@@ -10,7 +10,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import { packAge } from "@/lib/lab/format";
-import { checkPack, LIMITS, type LabPack } from "@/lib/lab/pack";
+import { checkPack, fileOutcome, LIMITS, type LabPack } from "@/lib/lab/pack";
 import type { LabSnapshot } from "@/lib/lab/source";
 import { buildItems, runCommand, type Scenario } from "@/lib/lab/steps";
 import { parseScreen, parseView, VIEWS, type ViewId } from "@/lib/lab/tone";
@@ -87,14 +87,15 @@ export function Lab() {
 
   const readFile = (f: File | undefined) => {
     if (!f) return;
-    if (f.size > LIMITS.bytes) { setFileProblem(`That file is ${Math.round(f.size / 1e6)} MB; a run pack over 25 MB is refused.`); return; }
+    if (f.size > LIMITS.bytes) { setFilePack(null); setFileProblem(`That file is ${Math.round(f.size / 1e6)} MB; a run pack over 25 MB is refused.`); return; }
     const rd = new FileReader();
     rd.onload = () => {
       let d: unknown = null;
       try { d = JSON.parse(String(rd.result)); } catch { d = null; }
-      const check = checkPack(d);
-      if (check.ok) { setFilePack(check.pack); setFileProblem(null); }
-      else setFileProblem(`That file is not a Proving Ground run pack the lab can show: ${check.problem}. Choose the run-pack.json a lab cycle wrote.`);
+      // A refused file clears whatever pack was open before it (fileOutcome).
+      const out = fileOutcome(checkPack(d));
+      setFilePack(out.pack);
+      setFileProblem(out.problem === null ? null : `That file is not a Proving Ground run pack the lab can show: ${out.problem}. Choose the run-pack.json a lab cycle wrote.`);
     };
     rd.readAsText(f);
   };

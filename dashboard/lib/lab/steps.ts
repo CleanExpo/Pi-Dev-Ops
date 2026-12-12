@@ -4,7 +4,7 @@
  */
 import { num, pct, secs } from "./format";
 import type { LabExemplar, LabOption, LabPack, LabRun, LabRunStep, LabState, SimStep } from "./pack";
-import { cellTone, tone, type Tone } from "./tone";
+import { cellProven, cellTone, runPassTone, tone, type Tone } from "./tone";
 
 /* ---------------- items: recorded runs and simulated customers ---------------- */
 
@@ -37,6 +37,8 @@ export interface StepView {
   /** Visual class: pass | fail | gap | unmeasured (runs); proven | assumed | halt | fail | gap | none (simulated). */
   cls: string;
   cell: string;
+  /** The commit the recorded run says it ran on (recorded runs only). */
+  runCommit?: string;
   ok: boolean;
   outcome?: string;
   note?: string;
@@ -67,9 +69,12 @@ export function stepsOf(pack: LabPack, it: Item | undefined, scenario: Scenario)
       title: st.title ?? st.key ?? "untitled step",
       action: "",
       // Only an allow-listed result can be pass/fail/gap; anything else is "not measured".
-      // A pass on another or an unnamed commit is not proof: it renders neutral.
-      cls: st.result === "pass" && !target ? "elsewhere" : RUN_RESULT_CLASS[st.result ?? ""] ?? "unmeasured",
+      // A pass on another or an unnamed commit, or for a cell not on the map, is not proof.
+      cls: st.result === "pass"
+        ? (!target ? "elsewhere" : Object.prototype.hasOwnProperty.call(pack.cells, st.cell ?? "") ? "pass" : "unmapped")
+        : RUN_RESULT_CLASS[st.result ?? ""] ?? "unmeasured",
       cell: st.cell ?? "",
+      runCommit: it.run.commit,
       ok: st.result === "pass",
       outcome: st.outcome,
       note: st.note,
@@ -112,6 +117,7 @@ export function stepsOf(pack: LabPack, it: Item | undefined, scenario: Scenario)
  * "proven" borrows its colour from the cell, so the proof linkage applies there too.
  */
 export function stepTone(pack: LabPack, x: StepView): Tone {
+  if (x.cls === "pass") return runPassTone(pack, x.runCommit, x.cell);
   if (x.cls === "proven") return cellTone(pack, pack.cells[x.cell]);
   return tone(x.cls);
 }
@@ -129,18 +135,21 @@ export function itemTitle(pack: LabPack, it: Item): string {
   return `${who(pack, it.j.persona)} · simulated customer ${num(Number(it.j.id))}`;
 }
 
-export function subline(x: StepView, it: Item): string {
+export function subline(x: StepView, it: Item, pack: LabPack): string {
   if (it.kind === "run") {
     const short = (x.note ?? "").slice(0, 60);
     if (x.cls === "pass") return "Completed" + (typeof x.ms === "number" ? ` · ${secs(x.ms)}` : "");
     if (x.cls === "elsewhere") return "Passed on another commit · not proof here";
+    if (x.cls === "unmapped") return "Passed, but this step is not on the map · not proof";
     if (x.cls === "fail") return `Failed · ${short}`;
     if (x.cls === "gap") return `Known gap · ${short}`;
     return `Not measured · ${short}`;
   }
   if (x.beyond) return "Not reached";
   if (x.halted) return `Stopped · ${x.status ?? "status not given"}`;
-  if (x.status === "proven") return `Proven · ${x.action}`;
+  if (x.status === "proven") {
+    return cellProven(pack, pack.cells[x.cell]) ? `Proven · ${x.action}` : `Marked proven, no pass linked · ${x.action}`;
+  }
   if (x.status === "none") return x.action;
   return `Assumed to work · ${x.status ?? "status not given"}`;
 }
@@ -169,7 +178,7 @@ export function evidenceStep(pack: LabPack, cellId: string): LabRunStep | null {
 export function runCommand(pack: LabPack, it: Item | undefined, scenario: Scenario): string {
   if (!it) return "";
   if (it.kind === "journey") {
-    if (pack.sim?.seed === undefined) return "";
+    if (pack.sim?.seed == null) return "";
     return `lab.py journey ${pack.world_file || "<world.json>"} --id ${it.j.id} --seed ${pack.sim.seed} --scenario ${scenario}`;
   }
   return (it.run.kind && pack.rerun?.[it.run.kind]) || "";

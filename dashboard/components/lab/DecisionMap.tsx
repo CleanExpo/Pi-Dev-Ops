@@ -1,9 +1,9 @@
 // Nexus Simulation Lab — the decision map a simulated customer walks. Every figure here is
 // SIMULATED and drawn in neutral grey; only a cell's own evidence status can carry colour.
-import { pct } from "@/lib/lab/format";
+import { barPos, pct } from "@/lib/lab/format";
 import type { LabPack } from "@/lib/lab/pack";
 import type { StepView } from "@/lib/lab/steps";
-import { cellTone, cellWord, cellWords, isDashed, shown, tone } from "@/lib/lab/tone";
+import { cellMeaning, cellTone, cellWord, isDashed, shown, tone } from "@/lib/lab/tone";
 import { cx, Dot, Pill, Tag } from "./bits";
 import s from "./lab.module.css";
 
@@ -47,14 +47,14 @@ export function DecisionMap({ pack, persona, st, step, stale }: { pack: LabPack;
               <div className={s.n}><span>{sid}</span><span>{visited.has(sid) ? `step ${visited.get(sid)}` : ""}</span></div>
               <div className={s.ttl}>{state.title ?? sid}</div>
               <div className={s.cells}>
-                {state.end ? <Pill tone={shown(tone(state.end), stale)}>{state.end}</Pill>
+                {state.end ? <Pill tone="none">{state.end}</Pill>
                   : Object.entries(state.options ?? {}).map(([k, o]) => {
                     const c = pack.cells[`${sid}/${k}`];
-                    return c ? <Dot key={k} tone={shown(cellTone(pack, c), stale)} dashed={isDashed(c.status)} title={`${o.label ?? k}: ${cellWords(c.status)}`} /> : null;
+                    return c ? <Dot key={k} tone={shown(cellTone(pack, c), stale)} dashed={isDashed(c.status)} title={`${o.label ?? k}: ${cellMeaning(pack, c)}`} /> : null;
                   })}
               </div>
               <div className={s.reach} title={`SIMULATED: ${pct(share)} of simulated customers reach this screen`}>
-                <i style={{ width: `${typeof share === "number" ? Math.min(100, Math.max(0, 100 * share)).toFixed(1) : 0}%` }} />
+                {barPos(share) ? <i style={{ width: barPos(share) ?? undefined }} /> : null}
               </div>
             </div>
           );
@@ -72,7 +72,7 @@ export function DecisionMap({ pack, persona, st, step, stale }: { pack: LabPack;
                   <Dot tone={t} dashed={isDashed(c?.status)} />
                   <span>{o.label ?? k}</span>
                   <span className={cx(s.dim, s.mono)}>{c ? `${pct(c.share)} of customers` : ""}</span>
-                  <Pill tone={t}>{c ? cellWord(pack, c) : "nothing to prove"}</Pill>
+                  <Pill tone={t}>{cellWord(pack, c)}</Pill>
                 </div>
               );
             })}

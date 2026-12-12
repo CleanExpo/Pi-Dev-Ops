@@ -61,7 +61,7 @@ function Tile({ n, pack, it, scenario, tick, stale }: { n: number; pack: LabPack
   const cur = st[i];
   let word = "";
   if (cur) {
-    if (it.kind === "run") word = cur.cls === "elsewhere" ? "passed on another commit" : (cur.outcome ?? "not measured");
+    if (it.kind === "run") word = cur.cls === "elsewhere" ? "passed on another commit" : cur.cls === "unmapped" ? "passed, not on the map" : (cur.outcome ?? "not measured");
     else word = cur.halted ? "stopped" : cur.beyond ? "not reached" : cur.status === "none" ? "leaves" : (cur.status ?? "assumed");
   }
   const t = cur && !cur.beyond ? shown(stepTone(pack, cur), stale) : "none";
