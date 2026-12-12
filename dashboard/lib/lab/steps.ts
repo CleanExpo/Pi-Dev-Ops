@@ -4,7 +4,7 @@
  */
 import { num, pct, secs } from "./format";
 import type { LabExemplar, LabOption, LabPack, LabRun, LabRunStep, LabState, SimStep } from "./pack";
-import { cellProven, cellTone, runPassTone, tone, type Tone } from "./tone";
+import { cellProven, cellTone, runPassTone, shown, tone, type Tone } from "./tone";
 
 /* ---------------- items: recorded runs and simulated customers ---------------- */
 
@@ -116,9 +116,9 @@ export function stepsOf(pack: LabPack, it: Item | undefined, scenario: Scenario)
  * (stepsOf already turns any other pass into "elsewhere"). A simulated row that says
  * "proven" borrows its colour from the cell, so the proof linkage applies there too.
  */
-/** The mark beside a step. The tick shows only when the step is green (stepTone). */
-export function stepGlyph(pack: LabPack, x: StepView, marks: Record<string, string>): string {
-  if (stepTone(pack, x) === "ok") return "\u2713";
+/** The mark beside a step. The tick shows only when the step is shown green: a stale pack shows none. */
+export function stepGlyph(pack: LabPack, x: StepView, marks: Record<string, string>, stale: boolean): string {
+  if (shown(stepTone(pack, x), stale) === "ok") return "\u2713";
   return marks[x.cls] ?? "\u00b7";
 }
 

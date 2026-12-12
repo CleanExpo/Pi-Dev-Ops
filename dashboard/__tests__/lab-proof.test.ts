@@ -127,12 +127,17 @@ describe("class proof claim without linked evidence: the tick follows green", ()
     const ghost = pack({ runs: [{ id: "r", commit: COMMIT, steps: [{ cell: "ghost", result: "pass" }] }] });
     for (const p of [other, ghost]) {
       const [st] = stepsOf(p, buildItems(p)[0], "pessimistic");
-      expect(stepGlyph(p, st, marks)).not.toBe("✓");
+      expect(stepGlyph(p, st, marks, false)).not.toBe("✓");
     }
   });
   it("a linked pass on the pack's commit gets the tick", () => {
     const p = pack({ runs: [{ id: "r", commit: COMMIT, steps: [{ cell: "home/buy", result: "pass" }] }] });
     const [st] = stepsOf(p, buildItems(p)[0], "pessimistic");
-    expect(stepGlyph(p, st, marks)).toBe("✓");
+    expect(stepGlyph(p, st, marks, false)).toBe("✓");
+  });
+  it("a stale pack shows no tick, even on a linked pass (round 3)", () => {
+    const p = pack({ runs: [{ id: "r", commit: COMMIT, steps: [{ cell: "home/buy", result: "pass" }] }] });
+    const [st] = stepsOf(p, buildItems(p)[0], "pessimistic");
+    expect(stepGlyph(p, st, marks, true)).not.toBe("✓");
   });
 });

@@ -78,7 +78,7 @@ export function Replay({ pack, it, st, step, scenario, stale, playing, speed, on
               <button key={k} className={cx(s.th, x.beyond && s.beyond)} aria-current={k === step} onClick={() => onStep(k)}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- data: URL thumbnails only */}
                 <span className={s.im}>{src ? <img alt="" loading="lazy" src={src} /> : x.cell || "no screenshot"}</span>
-                <span className={s.cap}><span>{k + 1}. {x.title}</span><b className={cx(s.g, toneClass(t) || s.tNone)}>{stepGlyph(pack, x, GLYPH)}</b></span>
+                <span className={s.cap}><span>{k + 1}. {x.title}</span><b className={cx(s.g, toneClass(t) || s.tNone)}>{stepGlyph(pack, x, GLYPH, stale)}</b></span>
               </button>
             );
           })}

@@ -72,7 +72,7 @@ export function SimLabView({ pack, items, item, step, scenario, stale, onItem, o
             <li key={i}>
               <button className={cx(s.st, toneClass(shown(stepTone(pack, x), stale)), x.cls === "unmeasured" && s.dashed, x.beyond && s.beyond)}
                 aria-current={i === step} data-step-class={x.cls} onClick={() => { setPlaying(false); onStep(i); }}>
-                <span className={s.ic}>{stepGlyph(pack, x, GLYPH)}</span>
+                <span className={s.ic}>{stepGlyph(pack, x, GLYPH, stale)}</span>
                 <span><b>{i + 1}. {x.title}</b><small>{subline(x, it, pack)}</small></span>
               </button>
             </li>
