@@ -61,7 +61,7 @@ LINEAR_FORMS = {
         r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*?eyJ[A-Za-z0-9_-]{10})(?=([A-Za-z0-9_-]+))\1\.eyJ(?=([A-Za-z0-9_-]{10,}))\2\.[A-Za-z0-9_-]{20,}",
 }
 
-KEY_BLOCK = r"(?s)-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY-----.*?(?:-----END \1PRIVATE KEY-----|\Z)"
+KEY_BLOCK = r"(?s)-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY-----.*?(?:\n[ \t]*-----END \1PRIVATE KEY-----|\Z)"
 CONNECTION_URI = r"(?i)\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\x27\x22<>]+:[^\s@\x27\x22<>/]+@[^\s\x27\x22<>]+"
 ADDITIONS = [(KEY_BLOCK, "PRIVATE_KEY_BLOCK"), (CONNECTION_URI, "CONNECTION_URI")]
 # tag for each secrets_check pattern that is not already in the transcript list

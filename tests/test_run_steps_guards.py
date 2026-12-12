@@ -197,3 +197,16 @@ def test_tool_ids_that_share_their_first_200_characters_link_to_their_own_call(t
         {"type": "tool_result", "tool_use_id": second, "content": "SYNTH-r2"}]}}
     steps = [s for s in _run(tmp_path, [calls, results])["steps"] if s["kind"] == "tool_result"]
     assert [(s["tool"], s["call"]) for s in steps] == [("Bash", 0), ("Read", 1)]
+
+
+@pytest.mark.parametrize("forged", [
+    "x -----END RSA PRIVATE KEY----- y",  # its own type, mid-line (review round 2)
+    "-----END EC PRIVATE KEY-----",  # another type, on its own line (review round 1)
+    "x-----END RSA PRIVATE KEY-----",  # its own type, glued to body text
+], ids=["inline", "other-type", "glued"])
+def test_only_an_end_line_of_its_own_type_closes_a_private_key_block(tmp_path, forged):
+    """The class behind rounds 1 and 2: the block's end must not be suppliable from inside the block. Only a line
+    that starts (after spaces) with the END header of the same key type closes it; anything else runs to field end."""
+    field = "-----BEGIN RSA PRIVATE KEY-----\nSYNTHbody\n" + forged + "\nSYNTHKEYTAIL0003\n   -----END RSA PRIVATE KEY-----\nSYNTHafter"
+    stored = _text_of(tmp_path, field, "f.jsonl")
+    assert "SYNTHKEYTAIL" not in stored and "SYNTHafter" in stored
