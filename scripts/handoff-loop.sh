@@ -190,34 +190,25 @@ fi
 if [ "$MODE_QUICK" = 1 ]; then skip "tests" "--quick"
 else
   if [ -d tests ]; then
-    # RA-7528: this hung 6+ minutes on 2026-09-11 (a genuine thread-lock wait,
-    # root cause never identified) when re-run inside the pre-push hook. No
-    # `timeout`/`gtimeout` binary is available on this machine, so it is bounded
-    # with the portable perl-alarm idiom instead of a new dependency.
-    # The bound comes from measurement, not a constant. 180s, then 420s, then
-    # RA-8171's load scaling over 420s were each a guess the suite outgrew, and
-    # each blocked every receipt by killing clean runs (rc=142, no failure).
-    # After every CLEAN run below, its wall seconds go to
-    # ~/.receipts/pi-dev-ops/pytest-last-clean-seconds (per machine, outside any
-    # worktree, written atomically). The base is max(420, ceil(1.5 x recorded));
-    # no record or a bad one means 420. RA-8171 scaling still applies on top,
-    # base x max(1, load1/cpus), and 1500s caps everything so a hang still dies.
-    # A failed or timed-out run never writes the record. No env override by
-    # design. If the helper fails, the old 420s applies.
+    # The run ends only when it stops making progress (UNI-3552). RA-7528: this once
+    # hung 6+ minutes (a genuine thread-lock wait), so it must be bounded. But 180s,
+    # 420s, RA-8171's load scaling and a per-machine record of the last clean run were
+    # each a total-time guess that a clean suite outgrew on a slower machine, and each
+    # blocked every receipt by killing a run that was still finishing tests (rc=142).
+    # scripts/pytest_time_limit.py runs pytest and kills its whole process group, exit
+    # 142, only after PYTEST_STALL_S with no output. `pytest -q` writes one character
+    # per finished test, so a slow machine or a bigger suite keeps it alive.
+    # 600s: the slowest single test measured 141s on the Windows PC (24/11/2026, whole
+    # suite 1,321.7s with no limit), so 600 leaves about 4x room on a loaded machine.
+    # Re-measure with `pytest tests/ --durations=25` before lowering it. Known limit: a
+    # hung test that keeps printing (live logging, -s) would not count as stalled;
+    # pytest's default capture keeps test output off this stream. No env override by
+    # design: this one assignment is the only place the value lives.
     # >>> pytest-limit
-    PYTEST_LIMIT=420; PYTEST_LIMIT_WHY="helper unavailable, using base"
-    if read -r _lim _why < <("$PY" scripts/pytest_time_limit.py 2>>"$LOG") \
-       && [[ "$_lim" =~ ^[0-9]+$ ]] && [ "$_lim" -ge 420 ] && [ "$_lim" -le 1500 ]; then
-      PYTEST_LIMIT="$_lim"; PYTEST_LIMIT_WHY="$_why"
-    fi
-    log ""; log "   tests-python time limit: ${PYTEST_LIMIT}s ($PYTEST_LIMIT_WHY)"
-    _pass_before=$PASS; _t0=$SECONDS
-    [ "$PY_OK" = 1 ] && gate "tests-python" perl -e 'alarm shift; exec @ARGV' "$PYTEST_LIMIT" "$PY" -m pytest tests/ -q \
+    PYTEST_STALL_S=600
+    log ""; log "   tests-python limit: killed only after ${PYTEST_STALL_S}s with no output (scripts/pytest_time_limit.py)"
+    [ "$PY_OK" = 1 ] && gate "tests-python" "$PY" scripts/pytest_time_limit.py run --stall-s "$PYTEST_STALL_S" -- "$PY" -m pytest tests/ -q \
       || { [ "$PY_OK" = 1 ] || skip "tests-python" "python deps absent"; }
-    if [ "$PASS" -gt "$_pass_before" ]; then
-      "$PY" scripts/pytest_time_limit.py record "$((SECONDS - _t0))" >>"$LOG" 2>&1 \
-        || log "   (could not record clean pytest seconds; next limit uses the old record)"
-    fi
     # <<< pytest-limit
   fi
   # CI runs `pytest swarm/` as its own step; this runner never did.
