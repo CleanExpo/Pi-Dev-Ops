@@ -196,23 +196,12 @@
       "_comment": "Live Wall kiosk page. /command-centre is a protected page prefix, so unauth 307-redirects to login. The page is client-rendered (it polls /api/mesh-fleet/wall), so its content is founder-verified per RA-1109 rather than body-asserted here."
     },
     {
-      "name": "api-command-centre-lab-unauth",
-      "path": "/api/command-centre/lab",
-      "method": "GET",
-      "auth": false,
-      "expected_status": 401,
-      "body_contains": [
-        "Unauthorised"
-      ],
-      "_comment": "Nexus Simulation Lab snapshot. proxy.ts is deny-by-default for /api and this path is not in PUBLIC_API_ROUTES, so an anonymous caller is refused before the handler runs (__tests__/lab-route.test.ts)."
-    },
-    {
       "name": "cc-lab-redirect",
       "path": "/command-centre/lab",
       "method": "GET",
       "auth": false,
       "expected_status": 307,
-      "_comment": "Nexus Simulation Lab page. /command-centre is a protected page prefix, so unauth 307-redirects to login. Client-rendered (it polls /api/command-centre/lab), so its content is checked in a browser rather than body-asserted here."
+      "_comment": "Nexus Simulation Lab page. /command-centre is a protected page prefix, so unauth 307-redirects to login. The server reads the lab snapshot inside the page (there is no lab API route), so its content is checked in a browser rather than body-asserted here."
     },
     {
       "name": "control-boards-redirect",

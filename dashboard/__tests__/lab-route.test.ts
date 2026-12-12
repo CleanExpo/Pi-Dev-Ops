@@ -1,9 +1,12 @@
 /**
- * GET /api/command-centre/lab — while no store publishes run packs, the route must say so
- * plainly and return no pack (never sample rows), and it must stay behind the dashboard
- * session. The session cases carry a positive control: a minted session is let through,
- * so the anonymous 401 is a decision and not a broken probe.
+ * The lab snapshot is read by the server page (no API route: the boards rule G2 forbids new
+ * ones). While no store publishes run packs, the source must say so plainly and return no
+ * pack (never sample rows), and the page must stay behind the dashboard session. The session
+ * case carries a positive control: a minted session is let through, so the anonymous refusal
+ * is a decision and not a broken probe.
  */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { createHmac, randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -36,12 +39,9 @@ async function through(path: string, headers: Record<string, string> = {}) {
   return { status: res.status, next: res.headers.get("x-middleware-next") === "1" };
 }
 
-describe("lab snapshot route", () => {
+describe("lab snapshot source", () => {
   it("says there is no live source and returns no pack", async () => {
-    const { GET } = await import("@/app/api/command-centre/lab/route");
-    const res = await GET();
-    expect(res.headers.get("cache-control")).toContain("no-store");
-    const body = (await res.json()) as { generated_at: string; source: { status: string; reason: string }; pack: unknown };
+    const body = await getLabSnapshot();
     expect(body.source.status).toBe("no_source");
     expect(body.source.reason).toBe(NO_SOURCE_REASON);
     expect(body.source.reason).toContain("NO LIVE SOURCE YET");
@@ -56,22 +56,29 @@ describe("lab snapshot route", () => {
     expect((await getLabSnapshot(t0 + 5_000)).generated_at).not.toBe(a.generated_at);
   });
 
-  it("is refused without a dashboard session", async () => {
-    expect((await through("/api/command-centre/lab")).status).toBe(401);
-  });
-
-  it("is refused with a forged session", async () => {
-    const issuedAt = String(Math.floor(Date.now() / 1000));
-    expect((await through("/api/command-centre/lab", { cookie: `pi_session=${issuedAt}.deadbeef` })).status).toBe(401);
-  });
-
-  it("CONTROL: is let through with a valid session", async () => {
-    expect((await through("/api/command-centre/lab", { cookie: sessionCookie() })).next).toBe(true);
-  });
-
-  it("the page itself is not served without a session", async () => {
+  it("the page is not served without a session", async () => {
     const r = await through("/command-centre/lab");
     expect(r.next).toBe(false);
     expect([307, 308, 401]).toContain(r.status);
+  });
+
+  it("the page is not served with a forged session", async () => {
+    const issuedAt = String(Math.floor(Date.now() / 1000));
+    expect((await through("/command-centre/lab", { cookie: `pi_session=${issuedAt}.deadbeef` })).next).toBe(false);
+  });
+
+  it("CONTROL: the page is let through with a valid session", async () => {
+    expect((await through("/command-centre/lab", { cookie: sessionCookie() })).next).toBe(true);
+  });
+
+  it("the page reads the source on the server and the lab has no API route or fetch", () => {
+    const dash = path.join(__dirname, "..");
+    const page = readFileSync(path.join(dash, "app/(main)/command-centre/lab/page.tsx"), "utf8");
+    expect(page).toContain("getLabSnapshot()");
+    expect(page).not.toMatch(/^["']use client["']/m);
+    expect(existsSync(path.join(dash, "app/api/command-centre/lab"))).toBe(false);
+    const lab = readdirSync(path.join(dash, "components/lab")).filter((f) => f.endsWith(".tsx"));
+    expect(lab.length).toBeGreaterThan(3); // positive control: the walk found the views
+    for (const f of lab) expect(readFileSync(path.join(dash, "components/lab", f), "utf8"), f).not.toMatch(/\bfetch\s*\(/);
   });
 });

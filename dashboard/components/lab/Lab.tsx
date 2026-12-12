@@ -1,12 +1,12 @@
 // Nexus Simulation Lab — port of the proving-ground skill's lab-console.html.
 //
-// Read-only. It polls the session-gated /api/command-centre/lab (one request in flight),
-// and can open a run pack from this computer. It writes nothing and starts nothing: the
+// Read-only. It shows the snapshot the server page read (no API route; it re-renders on a
+// timer), and can open a run pack from this computer. It writes nothing and starts nothing: the
 // Run button copies the command. Kiosk: ?view=operations-centre&screen=<1-6>.
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import { packAge } from "@/lib/lab/format";
@@ -21,48 +21,30 @@ import { RecoveryView } from "./RecoveryView";
 import { SimLabView } from "./SimLabView";
 
 export const LAB_POLL_MS = 20_000;
-/** The route's own stamp older than three polls means the server side stopped answering. */
+/** The server's own stamp older than three refreshes means the server side stopped answering. */
 export const SOURCE_STALE_MS = LAB_POLL_MS * 3;
 
-function useLabSnapshot(): { snap: LabSnapshot | null; failed: boolean; now: number } {
-  const [snap, setSnap] = useState<LabSnapshot | null>(null);
-  const [failed, setFailed] = useState(false);
+/**
+ * The snapshot comes from the server render (page.tsx). Every LAB_POLL_MS the page asks the
+ * server to render again (router.refresh), which reads the source afresh; a clock keeps ages
+ * moving between refreshes. No fetch and no API route.
+ */
+function useNow(): number {
+  const router = useRouter();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    let live = true;
-    let busy = false;
-    const ctl = new AbortController();
-    const tick = async () => {
-      if (busy) return; // one outstanding request per page
-      busy = true;
-      try {
-        const res = await fetch("/api/command-centre/lab", { cache: "no-store", signal: ctl.signal });
-        const body = (await res.json()) as LabSnapshot;
-        if (live) {
-          const okShape = res.ok && body && typeof body.generated_at === "string" && body.source && typeof body.source.status === "string";
-          if (okShape) setSnap(body);
-          setFailed(!okShape);
-        }
-      } catch {
-        if (live) setFailed(true); // keep the last answer; its generated_at ages
-      } finally {
-        busy = false;
-        if (live) setNow(Date.now());
-      }
-    };
-    void tick();
-    const t = setInterval(() => void tick(), LAB_POLL_MS);
-    const c = setInterval(() => { if (live) setNow(Date.now()); }, 30_000);
-    return () => { live = false; ctl.abort(); clearInterval(t); clearInterval(c); };
-  }, []);
-  return { snap, failed, now };
+    const t = setInterval(() => router.refresh(), LAB_POLL_MS);
+    const c = setInterval(() => setNow(Date.now()), 15_000);
+    return () => { clearInterval(t); clearInterval(c); };
+  }, [router]);
+  return now;
 }
 
-export function Lab() {
+export function Lab({ snap }: { snap: LabSnapshot | null }) {
   const params = useSearchParams();
   const view: ViewId = parseView(params.get("view"));
   const screen = parseScreen(params.get("screen"));
-  const { snap, failed, now } = useLabSnapshot();
+  const now = useNow();
   const [filePack, setFilePack] = useState<LabPack | null>(null);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [item, setItem] = useState(0);
@@ -74,7 +56,7 @@ export function Lab() {
   const [toast, setToast] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // A pack opened from this computer is never replaced by a route answer.
+  // A pack opened from this computer is never replaced by a server snapshot.
   const storePack = snap?.source.status === "ok" && snap.pack ? snap.pack : null;
   const pack = filePack ?? storePack;
   const origin = filePack ? "file" : storePack ? "store" : null;
@@ -111,8 +93,8 @@ export function Lab() {
   const it = items[item];
   const sourceAgeMs = snap ? now - Date.parse(snap.generated_at) : NaN;
   const sourceLine = !snap
-    ? (failed ? "SOURCE BROKEN — the lab route did not answer." : "Asking the lab route for the latest pack.")
-    : `${snap.source.reason}${!Number.isFinite(sourceAgeMs) || sourceAgeMs > SOURCE_STALE_MS || failed ? " The route has stopped answering; this is its last reply." : ""}`;
+    ? "SOURCE BROKEN — the server gave no lab snapshot."
+    : `${snap.source.reason}${!Number.isFinite(sourceAgeMs) || sourceAgeMs > SOURCE_STALE_MS ? " The server has stopped answering; this is its last reply." : ""}`;
 
   return (
     <div className={s.root} onDragOver={(e) => e.preventDefault()} onDrop={onDrop} data-testid="lab-root">
