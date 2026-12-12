@@ -191,6 +191,43 @@ describe("pack validation", () => {
     const steps = Array.from({ length: LIMITS.steps + 1 }, () => ({}));
     expect(checkPack({ ...pack(), runs: [{ steps }] }).ok).toBe(false);
   });
+  // UNI-3915: the lab writes null for a section it does not have. Every optional nested
+  // section must read null as not given, the same as the top level, not refuse the pack.
+  const nullNested: [string, unknown][] = [
+    ["state options", { ...pack(), states: { home: { title: "Home", options: null } } }],
+    ["proof queue", { ...pack(), queues: { proof: null } }],
+    ["defects queue", { ...pack(), queues: { defects: null } }],
+    ["simulation band", { ...pack(), sim: { band: null } }],
+    ["simulation vouched", { ...pack(), sim: { vouched: null } }],
+    ["vouched share", { ...pack(), sim: { vouched: { share: null } } }],
+    ["simulation policy sources", { ...pack(), sim: { policy_sources: null } }],
+    ["policy sources prior", { ...pack(), sim: { policy_sources: { prior: null } } }],
+    ["simulated states", { ...pack(), sim: { states: null } }],
+  ];
+  it.each(nullNested)("accepts a null nested section: %s", (_name, d) => {
+    const r = checkPack(d);
+    expect(r.ok ? "" : r.problem).toBe("");
+  });
+  it.each([
+    ["state options", { ...pack(), states: { home: { options: "none" } } }],
+    ["proof queue", { ...pack(), queues: { proof: "none" } }],
+    ["simulation band", { ...pack(), sim: { band: "wide" } }],
+    ["vouched share", { ...pack(), sim: { vouched: { share: "half" } } }],
+    ["policy sources prior", { ...pack(), sim: { policy_sources: { prior: "some" } } }],
+    ["simulated states", { ...pack(), sim: { states: [] } }],
+  ])("still refuses a nested section of the wrong type: %s (control)", (_name, d) => {
+    expect(checkPack(d).ok).toBe(false);
+  });
+  it("a pack with every null nested section builds its steps without a crash", () => {
+    const exemplars = [{ id: 1, scenarios: { expected: { steps: [{ state: "home", option: "buy" }] } } }];
+    const d = { ...pack(), states: { home: { title: "Home", options: null } }, sim: { band: null, states: null, vouched: null, exemplars } };
+    const r = checkPack(d);
+    expect(r.ok ? "" : r.problem).toBe("");
+    if (!r.ok) return;
+    const items = buildItems(r.pack);
+    expect(items.length).toBe(1); // control: the step below really runs
+    expect(stepsOf(r.pack, items[0], "expected").length).toBe(1);
+  });
 });
 
 describe("addresses", () => {

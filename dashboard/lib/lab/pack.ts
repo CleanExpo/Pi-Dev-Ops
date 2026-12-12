@@ -69,6 +69,9 @@ export const LIMITS = { bytes: 25 * 1024 * 1024, runs: 50, steps: 2_000, cells: 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 const isArrOfObj = (v: unknown): v is Obj[] => Array.isArray(v) && v.every(isObj);
+/** The one owner of "not given": the lab writes null for a value it does not have, so null
+ *  and absent mean the same at every level (UNI-3915: nested sections tested only undefined). */
+const given = (v: unknown): boolean => v != null;
 
 /**
  * The declared type of every field a view reads (review round 1, 12/12/2026: a pack with a
@@ -109,7 +112,7 @@ function fieldProblem(o: Obj, spec: Spec, where: string): string | null {
   for (const [key, k] of Object.entries(spec)) {
     const required = k.endsWith("!");
     const kind = required ? k.slice(0, -1) : k;
-    if (o[key] == null) { if (required) return `${where} has no ${key}`; continue; }
+    if (!given(o[key])) { if (required) return `${where} has no ${key}`; continue; }
     if (!fits[kind](o[key])) return `${where} has a ${key} that is not ${WORD[kind]}`;
   }
   return null;
@@ -147,17 +150,17 @@ export function checkPack(d: unknown): PackCheck {
     () => {
       for (const [sid, st] of Object.entries(d.states as Obj)) {
         const o = (st as Obj).options;
-        if (o !== undefined) { const p = mapProblem(o, OPTION, `option of ${sid}`); if (p) return p; }
+        if (given(o)) { const p = mapProblem(o, OPTION, `option of ${sid}`); if (p) return p; }
       }
       return null;
     },
     () => (isObj(d.cells) ? null : "it has no cells map"),
     () => (Object.keys(d.cells as Obj).length > LIMITS.cells ? `it has more than ${LIMITS.cells} cells` : null),
     () => mapProblem(d.cells, CELL, "cell"),
-    () => (d.personas == null ? null : mapProblem(d.personas, PERSONA, "persona")),
-    () => (d.rerun == null ? null : isObj(d.rerun) && Object.values(d.rerun).every((v) => typeof v === "string") ? null : "its rerun commands are not a map of text"),
+    () => (!given(d.personas) ? null : mapProblem(d.personas, PERSONA, "persona")),
+    () => (!given(d.rerun) ? null : isObj(d.rerun) && Object.values(d.rerun).every((v) => typeof v === "string") ? null : "its rerun commands are not a map of text"),
     () => {
-      if (d.counts == null) return null;
+      if (!given(d.counts)) return null;
       if (!isObj(d.counts)) return "its counts are not a map";
       for (const [k, v] of Object.entries(d.counts)) if (!fits.n(v)) return `count ${k} is not a number`;
       return null;
@@ -165,24 +168,24 @@ export function checkPack(d: unknown): PackCheck {
     () => runsProblem(d.runs),
     () => simProblem(d.sim),
     () => {
-      if (d.queues == null) return null;
+      if (!given(d.queues)) return null;
       if (!isObj(d.queues)) return "its queues are not an object";
       for (const q of ["proof", "defects"] as const) {
-        if (d.queues[q] !== undefined) { const p = listProblem(d.queues[q], QUEUE, `${q} queue row`); if (p) return p; }
+        if (given(d.queues[q])) { const p = listProblem(d.queues[q], QUEUE, `${q} queue row`); if (p) return p; }
       }
       return null;
     },
     () => {
-      if (d.bar == null) return null;
+      if (!given(d.bar)) return null;
       if (!isObj(d.bar)) return "its lab bar is not an object";
-      return fieldProblem(d.bar, BAR, "the lab bar") ?? (d.bar.gates == null ? null : listProblem(d.bar.gates, GATE, "lab bar gate"));
+      return fieldProblem(d.bar, BAR, "the lab bar") ?? (!given(d.bar.gates) ? null : listProblem(d.bar.gates, GATE, "lab bar gate"));
     },
   );
   return problem ? bad(problem) : { ok: true, pack: d as unknown as LabPack };
 }
 
 function runsProblem(runs: unknown): string | null {
-  if (runs == null) return null;
+  if (!given(runs)) return null;
   if (!isArrOfObj(runs)) return "its runs are not a list of objects";
   if (runs.length > LIMITS.runs) return `it has more than ${LIMITS.runs} runs`;
   for (const [i, r] of runs.entries()) {
@@ -192,7 +195,7 @@ function runsProblem(runs: unknown): string | null {
     if (r.steps.length > LIMITS.steps) return `run ${i + 1} has more than ${LIMITS.steps} steps`;
     for (const [j, st] of r.steps.entries()) {
       const q = fieldProblem(st, STEP, `run ${i + 1} step ${j + 1}`)
-        ?? (st.bad_responses == null ? null : listProblem(st.bad_responses, BAD_RESPONSE, `run ${i + 1} step ${j + 1} bad response`));
+        ?? (!given(st.bad_responses) ? null : listProblem(st.bad_responses, BAD_RESPONSE, `run ${i + 1} step ${j + 1} bad response`));
       if (q) return q;
     }
   }
@@ -200,18 +203,18 @@ function runsProblem(runs: unknown): string | null {
 }
 
 function simProblem(sim: unknown): string | null {
-  if (sim == null) return null;
+  if (!given(sim)) return null;
   if (!isObj(sim)) return "its simulation is not an object";
   const p = fieldProblem(sim, SIM, "the simulation");
   if (p) return p;
-  if (sim.band !== undefined) { if (!isObj(sim.band)) return "its simulation band is not an object"; const q = fieldProblem(sim.band, BAND, "the simulation band"); if (q) return q; }
+  if (given(sim.band)) { if (!isObj(sim.band)) return "its simulation band is not an object"; const q = fieldProblem(sim.band, BAND, "the simulation band"); if (q) return q; }
   for (const [key, field] of [["vouched", "share"], ["policy_sources", "prior"]] as const) {
     const v = sim[key];
-    if (v !== undefined && (!isObj(v) || (v[field] !== undefined && !fits.n(v[field])))) return `the simulation ${key} is not an object with a number ${field}`;
+    if (given(v) && (!isObj(v) || (given(v[field]) && !fits.n(v[field])))) return `the simulation ${key} is not an object with a number ${field}`;
   }
-  if (sim.states !== undefined) { const q = mapProblem(sim.states, { share: "n" }, "simulated state"); if (q) return q; }
+  if (given(sim.states)) { const q = mapProblem(sim.states, { share: "n" }, "simulated state"); if (q) return q; }
   const ex = sim.exemplars;
-  if (ex == null) return null;
+  if (!given(ex)) return null;
   if (!isArrOfObj(ex)) return "its simulated customers are not a list of objects";
   if (ex.length > LIMITS.exemplars) return `it has more than ${LIMITS.exemplars} simulated customers`;
   for (const j of ex) {
