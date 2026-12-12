@@ -27,6 +27,7 @@ from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # siblings, as runner.py sets up
 import left_running  # noqa: E402
+import git_lock  # noqa: E402
 
 CHECK_SECONDS = float(os.environ.get("MESH_UPDATE_SECONDS", "900"))
 MAIN_REF = "refs/mesh-self-update/main"  # written only by this module (RA-7798)
@@ -121,29 +122,52 @@ class Updater:
         refusal = self._refusal(old)
         if refusal:
             return refusal
-        if not self._checkout(new):
-            return self._back_to(old, "update failed: checkout")
+        lock = self._checkout(new)
+        if lock is not None:
+            return self._back_to(old, "update failed: checkout" + (f" ({lock})" if lock else ""))
         problem = self._new_code_preflight()
         if problem:
             return self._back_to(old, f"rolled back: {problem}")
         return "updated"
 
-    def _checkout(self, sha: str) -> bool:
+    def _checkout(self, sha: str) -> str | None:
         """Check `sha` out, and prove HEAD is now `sha`: an exit code alone is not proof,
-        and a checkout that raises is a failed one (Codex round 2), never an escape."""
+        and a checkout that raises is a failed one (Codex round 2), never an escape.
+        None means it worked. A failure returns "", or the git lock git named, with its
+        path and age (RA-9095), so the reason says which file stopped it."""
         try:
-            if _git(self._run, self._repo, "checkout", "--quiet", "--detach", sha).returncode != 0:
-                return False
+            done = _git(self._run, self._repo, "checkout", "--quiet", "--detach", sha)
         except (OSError, subprocess.SubprocessError):
+            return ""
+        if done.returncode != 0:
+            return git_lock.describe(done.stderr)
+        return None if runtime_version(self._repo, self._run) == sha else ""
+
+    def _clean_on(self, sha: str) -> bool:
+        """HEAD is `sha` and no tracked file differs from it."""
+        if runtime_version(self._repo, self._run) != sha:
             return False
-        return runtime_version(self._repo, self._run) == sha
+        status = _git(self._run, self._repo, "status", "--porcelain", "--untracked-files=no")
+        return status.returncode == 0 and not status.stdout.strip()
 
     def _back_to(self, old: str, outcome: str) -> str:
-        """Return to the old commit. If even that fails the runtime is on code that
-        was never proven here, so say "stuck": the runner stops rather than restart on it."""
-        if self._checkout(old):
-            return outcome
-        return f"stuck: could not return to {old[:12]} ({outcome})"
+        """Return to the old commit. A runtime still clean on it needs no checkout: a
+        leftover git lock that failed the forward checkout fails the rollback the same
+        way, and that read as "stuck" for 17 days although HEAD never moved (RA-9095).
+        Otherwise check it out and prove it, files included: a checkout that failed after
+        rewriting files leaves HEAD on the old commit with a half-written tree. If that
+        fails the runtime is on code that was never proven here, so say "stuck": the
+        runner stops rather than restart on it."""
+        try:
+            if self._clean_on(old):
+                return outcome
+            lock = self._checkout(old)
+            if lock is None and self._clean_on(old):
+                return outcome
+        except (OSError, subprocess.SubprocessError):
+            lock = ""
+        detail = f"; {lock}" if lock and lock not in outcome else ""
+        return f"stuck: could not return to {old[:12]} ({outcome}{detail})"
 
     def _new_code_preflight(self) -> str:
         """Run the checked-out commit's own preflight, in a fresh interpreter."""
