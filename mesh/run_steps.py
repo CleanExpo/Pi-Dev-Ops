@@ -124,12 +124,12 @@ def _tool_use(run, role, block):
     tool = run.clean(name)
     index = run.add(role, "tool_call", tool=tool, tool_input=_tool_input(run, name, block.get("input")))
     if isinstance(block.get("id"), str) and not run.full:
-        run.calls[block["id"][:200]] = (index, tool)
+        run.calls[block["id"]] = (index, tool)
 
 
 def _tool_result(run, role, block):
     ident = block.get("tool_use_id")
-    index, tool = run.calls.get(ident[:200], (None, None)) if isinstance(ident, str) else (None, None)
+    index, tool = run.calls.get(ident, (None, None)) if isinstance(ident, str) else (None, None)
     status = "error" if block.get("is_error") is True else "ok"
     run.add(role, "tool_result", tool=tool, call=index, status=status, length=_length(block.get("content")))
 
@@ -204,12 +204,13 @@ def _process(run, raw):
 
 
 def _lines(handle):
-    """Raw lines as bytes. A line over MAX_LINE_BYTES yields None once and its remainder is discarded unread."""
+    """Raw lines as bytes. A line over MAX_LINE_BYTES, its newline counted, yields None once and its remainder
+    is discarded unread."""
     while True:
         chunk = handle.readline(MAX_LINE_BYTES + 1)
         if not chunk:
             return
-        if len(chunk) > MAX_LINE_BYTES and not chunk.endswith(b"\n"):
+        if len(chunk) > MAX_LINE_BYTES:
             while chunk and not chunk.endswith(b"\n"):
                 chunk = handle.readline(MAX_LINE_BYTES)
             yield None

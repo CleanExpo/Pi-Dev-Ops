@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -142,3 +143,57 @@ def test_redaction_is_bounded_in_time_on_repeated_secret_prefixes(tmp_path):
     except subprocess.TimeoutExpired:
         pytest.fail("redaction did not finish %d 1 MB fields within 120 s" % len(fillers))
     assert done.stdout.split() == ["ok"] * len(fillers), done.stderr[-2000:]
+
+
+# --- review round 1 (codex, 7d0afdc1): a secret of a bank entry's own shape must not survive ----------------
+
+
+def _text_of(tmp_path, field, name):
+    return json.dumps(_run(tmp_path, [assistant([{"type": "text", "text": field}])], name))
+
+
+def test_a_private_key_block_ends_only_at_an_end_line_of_its_own_type(tmp_path):
+    head = "-----BEGIN RSA PRIVATE KEY-----\nSYNTHbodyAAAA\n-----END EC PRIVATE KEY-----\nSYNTHKEYTAILMARKER0001\n"
+    closed = _text_of(tmp_path, "before " + head + "-----END RSA PRIVATE KEY----- SYNTHafterMARK", "k1.jsonl")
+    assert "SYNTHKEYTAILMARKER0001" not in closed and "SYNTHafterMARK" in closed
+    unclosed = _text_of(tmp_path, "before " + head + "SYNTHKEYTAILMARKER0002 to the end", "k2.jsonl")
+    assert "SYNTHKEYTAILMARKER" not in unclosed and "before" in unclosed
+
+
+@pytest.mark.parametrize("part", ["user", "password", "host"])
+def test_a_connection_uri_is_redacted_whatever_the_length_of_its_parts(tmp_path, part):
+    for size in (255, 256, 257, 1000, 5000):
+        filler = "SYNTHURIMARK" + "a" * size
+        user, password, host = (filler if part == p else "u" for p in ("user", "password", "host"))
+        stored = _text_of(tmp_path, "dsn=postgresql://%s:%s@%s.local/db next" % (user, password, host), "u%d.jsonl" % size)
+        assert "SYNTHURIMARK" not in stored and "next" in stored, (part, size)
+
+
+def test_no_redaction_pattern_has_an_upper_bound_that_a_longer_secret_escapes():
+    """The class behind both findings above: a quantifier {m,n} on a secret part exempts every longer secret."""
+    allowed = {r"[a-z0-9+.-]{1,20}"}  # the URI scheme name, not secret material
+    for pattern, tag in bank.REDACTION_BANK:
+        for found in re.finditer(r"(\[[^\]]*\]|\.)\{\d+,\d+\}", pattern):
+            assert found.group(0) in allowed, (tag, found.group(0))
+
+
+def test_a_line_longer_than_the_limit_counting_its_newline_is_skipped(tmp_path):
+    room = rs.MAX_LINE_BYTES - len(b'{"type":"assistant","message":{"content":""}}\n')
+    fits = b'{"type":"assistant","message":{"content":"' + b"a" * room + b'"}}'
+    over = b'{"type":"assistant","message":{"content":"' + b"a" * (room + 1) + b'"}}'
+    dump_lines(tmp_path / "fits.jsonl", [fits])
+    dump_lines(tmp_path / "over.jsonl", [over, assistant("SYNTH-after")])
+    assert rs.run_steps(str(tmp_path / "fits.jsonl"))["lines_skipped"] == 0
+    result = rs.run_steps(str(tmp_path / "over.jsonl"))
+    assert (result["lines_skipped"], [s["text"] for s in result["steps"]]) == (1, ["SYNTH-after"])
+
+
+def test_tool_ids_that_share_their_first_200_characters_link_to_their_own_call(tmp_path):
+    first, second = "x" * 200 + "A", "x" * 200 + "B"
+    calls = assistant([{"type": "tool_use", "id": first, "name": "Bash", "input": {"command": "SYNTH-c"}},
+                       {"type": "tool_use", "id": second, "name": "Read", "input": {"file_path": "SYNTH-p"}}])
+    results = {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": first, "content": "SYNTH-r1"},
+        {"type": "tool_result", "tool_use_id": second, "content": "SYNTH-r2"}]}}
+    steps = [s for s in _run(tmp_path, [calls, results])["steps"] if s["kind"] == "tool_result"]
+    assert [(s["tool"], s["call"]) for s in steps] == [("Bash", 0), ("Read", 1)]
