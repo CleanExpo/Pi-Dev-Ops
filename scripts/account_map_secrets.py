@@ -43,14 +43,14 @@ OWN_PATTERNS = [
                r"\s*[:=]\s*\S", re.I),
 ]
 
-# The repo scanner's own list, read from its source (not imported: importing it pulls in
-# server config). Reused rather than copied so the two lists cannot drift apart.
-SCANNER_PATH = Path(__file__).resolve().parent.parent / "app" / "server" / "scanner.py"
+# The repo scanner's own list (SCANNER_PATTERNS), read from the one bank that owns it, scripts/secret_bank.py (not
+# imported: that keeps this check free of the package path). Reused rather than copied so the lists cannot drift.
+SCANNER_PATH = Path(__file__).resolve().parent / "secret_bank.py"
 _scanner_cache: dict = {}
 
 
 class ScannerPatternsError(RuntimeError):
-    """The scanner's _SECRET_PATTERNS could not be read; the check must not pass."""
+    """The scanner's SCANNER_PATTERNS could not be read; the check must not pass."""
 
 
 def scanner_patterns() -> list:
@@ -59,16 +59,16 @@ def scanner_patterns() -> list:
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
             node = next(n for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
-                        and "_SECRET_PATTERNS" in [getattr(t, "id", None) for t in
+                        and "SCANNER_PATTERNS" in [getattr(t, "id", None) for t in
                                                    (n.targets if isinstance(n, ast.Assign)
                                                     else [n.target])])
             entries = ast.literal_eval(node.value)
             _scanner_cache[path] = [re.compile(entry[0]) for entry in entries]
         except (OSError, SyntaxError, StopIteration, ValueError, TypeError, re.error) as exc:
-            raise ScannerPatternsError(f"cannot read _SECRET_PATTERNS from {path}: "
+            raise ScannerPatternsError(f"cannot read SCANNER_PATTERNS from {path}: "
                                        f"{type(exc).__name__}") from exc
         if not _scanner_cache[path]:
-            raise ScannerPatternsError(f"_SECRET_PATTERNS in {path} is empty")
+            raise ScannerPatternsError(f"SCANNER_PATTERNS in {path} is empty")
     return _scanner_cache[path]
 
 
