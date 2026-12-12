@@ -22,31 +22,46 @@ _PULSE = {"body": "**Pulse** 2026-11-30T15:14:21Z\nPhase: `running`\nSession: `d
 _TEAMS = [(autonomy._RA_TEAM_ID, "Pi-Dev: Blocked"), (autonomy._DR_NRPG_TEAM_ID, "Todo")]
 
 
-def _recover(team_id, state, *, comments=None, reread=None, reread_comments=()):
-    """Run the real startup recovery once; return (writes, events, queries)."""
-    ticket = {"id": "iss-9", "identifier": "RA-8753X", "title": "t",
-              "state": {"name": state, "type": "started"}, "labels": {"nodes": []},
-              "comments": {"nodes": comments or [_STARTED, _PULSE]}}
-    writes, events, queries = [], [], []
-
-    def fake_gql(api_key, query, variables=None):
+def _linear(ticket, queries, fresh_state, reread, reread_comments):
+    """A fake Linear: the planted ticket for any claim scan, and the fresh read."""
+    def gql(api_key, query, variables=None):
         queries.append((query, dict(variables or {})))
         if "OrphanIssueState" in query:
             if isinstance(reread, Exception):
                 raise reread
             fresh = list(ticket["comments"]["nodes"]) + list(reread_comments)
-            return {"issue": {"id": "iss-9", "state": {"name": reread or state},
-                              "comments": {"nodes": fresh}}}
+            return {"issue": {"id": "iss-9", "state": {"name": fresh_state},
+                              "labels": {"nodes": [{"id": "keep"}]}, "comments": {"nodes": fresh}}}
         if "RecoveryTargetPiCeoIssues" in query:
-            hit = state == variables["targetState"]
+            hit = ticket["state"]["name"] == variables["targetState"]
             return {"project": {"issues": {"nodes": [ticket] if hit else []}}}
         return {"project": {"issues": {"nodes": [ticket]}}}
+    return gql
+
+
+def _recover(team_id, state, *, comments=None, reread=None, reread_comments=(), live=None):
+    """Run the real startup recovery once; return (writes, events, queries).
+
+    Ids resolve to their names. `queries` also records the two id lookups as
+    "<state ids>" and "<label ids>", so the order of reads and writes is visible."""
+    ticket = {"id": "iss-9", "identifier": "RA-8753X", "title": "t",
+              "state": {"name": state, "type": "started"}, "labels": {"nodes": [{"id": "keep"}]},
+              "comments": {"nodes": comments or [_STARTED, _PULSE]}}
+    writes, events, queries = [], [], []
+
+    def move(k, iid, state_id, label_ids):
+        queries.append(("<move>", {}))
+        writes.extend([("move", state_id), ("labels", tuple(label_ids))])
 
     project = {"project_id": "p1", "team_id": team_id, "repo_url": "x", "name": "P"}
     with patch.object(autonomy, "_load_portfolio_projects", return_value=[project]), \
-         patch.object(autonomy, "_gql", side_effect=fake_gql), \
-         patch.object(autonomy, "transition_issue",
-                      side_effect=lambda k, i, s, team_id=None: writes.append(("move", s))), \
+         patch.object(autonomy, "_gql", side_effect=_linear(
+             ticket, queries, reread or state, reread, reread_comments)), \
+         patch.object(autonomy, "_resolve_state_id", side_effect=lambda k, s, team_id=None:
+                      queries.append(("<state ids>", {})) or s), \
+         patch.object(autonomy, "_resolve_or_create_label_detail", side_effect=lambda k, t, n:
+                      queries.append(("<label ids>", {})) or (n, "")), \
+         patch.object(autonomy, "move_issue", side_effect=move), \
          patch.object(autonomy, "add_label_to_issue",
                       side_effect=lambda k, i, t, n: writes.append(("label", n)) or True), \
          patch.object(autonomy, "comment_on_issue",
@@ -54,7 +69,7 @@ def _recover(team_id, state, *, comments=None, reread=None, reread_comments=()):
          patch.object(autonomy, "_log_event", side_effect=events.append), \
          patch.object(autonomy, "_logged_orphan_recoveries", set()), \
          patch.object(autonomy, "needs_recovery_success", lambda *a: True), \
-         patch("app.server.sessions._sessions", {}, create=True):
+         patch("app.server.sessions._sessions", live or {}, create=True):
         asyncio.run(autonomy._orphan_recovery("k"))
     return writes, events, queries
 
@@ -91,7 +106,44 @@ def test_claim_sets_the_same_status_constant(monkeypatch):
 def test_claimed_ticket_with_dead_session_is_moved(team_id, target):
     writes, events, _ = _recover(team_id, _CLAIM)
     assert ("move", target) in writes
+    assert ("labels", ("keep", "pi-dev:blocked-reason:session-lost")) in writes
     assert _skips(events) == []
+
+
+@pytest.mark.parametrize("team_id,target", _TEAMS)
+def test_fresh_read_comes_after_every_lookup_and_right_before_the_one_write(team_id, target):
+    """Review round 1 (P1): a status change during the label or state lookup was
+    overwritten because those reads sat between the fresh read and the move."""
+    _, _, queries = _recover(team_id, _CLAIM)
+    steps = ["<state ids>" if q == "<state ids>" else "<label ids>" if q == "<label ids>"
+             else "<move>" if q == "<move>" else "reread" if "OrphanIssueState" in q else None
+             for q, _ in queries]
+    steps = [s for s in steps if s]
+    assert steps == ["<state ids>", "<label ids>", "reread", "<move>"]
+
+
+@pytest.mark.parametrize("team_id,target", _TEAMS)
+def test_a_takeover_quoting_the_session_heading_still_counts(team_id, target):
+    """Review round 1 (P1): only a comment that STARTS with the heading is a session start."""
+    quoted = {"body": "Takeover by night shift. Rechecking **Pi-CEO autonomous session started**.",
+              "createdAt": "2026-11-30T17:48:23.866Z"}
+    note = {"body": "Note: 🤖 **Pi-CEO autonomous session started** - Session ID: `abcdef123456`",
+            "createdAt": "2026-11-30T17:50:00.000Z"}
+    for extra in ({"comments": [_STARTED, _PULSE, quoted]}, {"reread_comments": [quoted]}):
+        writes, events, _ = _recover(team_id, _CLAIM, **extra)
+        assert writes == [] and _skips(events) == ["takeover"]
+    writes, events, _ = _recover(team_id, _CLAIM, comments=[_STARTED, _PULSE, note])
+    assert writes == [] and _skips(events) == ["newer_comment"]
+
+
+@pytest.mark.parametrize("team_id,target", _TEAMS)
+def test_a_live_session_seen_only_on_the_fresh_read_skips(team_id, target):
+    """Review round 1 (P1): the fresh read named a running session; it was still blocked."""
+    live = {**_STARTED, "body": _STARTED["body"].replace("deadbeefdead", "123456abcdef"),
+            "createdAt": "2026-11-30T17:48:23.866Z"}
+    running = {"123456abcdef": type("S", (), {"status": "running"})()}
+    writes, events, _ = _recover(team_id, _CLAIM, reread_comments=[live], live=running)
+    assert writes == [] and _skips(events) == ["live_session"]
 
 
 @pytest.mark.parametrize("team_id,target", _TEAMS)
@@ -173,7 +225,7 @@ def test_human_comment_older_than_the_last_pulse_does_not_skip(team_id, target):
 
 
 def test_started_scan_checks_live_session_beyond_first_comment_page():
-    issue = {"id": "issue-1", "comments": {"nodes": [
+    issue = {"id": "issue-1", "state": {"name": _CLAIM}, "comments": {"nodes": [
         {"body": "Session ID: `abc12345abcd`"}],
         "pageInfo": {"hasNextPage": True, "endCursor": "comment-5"}}}
 
@@ -183,8 +235,9 @@ def test_started_scan_checks_live_session_beyond_first_comment_page():
             return {"issue": {"comments": {"nodes": [
                 {"body": "Session ID: `fedcba987654`"}],
                 "pageInfo": {"hasNextPage": False}}}}
+        assert variables == {"projectId": "p1", "claimState": _CLAIM}
         return {"project": {"issues": {"nodes": [issue]}}}
 
     pages = list(autonomy.issue_pages(gql, "test-key", autonomy._IN_PROGRESS_QUERY,
-                                      {"projectId": "p1"}, paginate=False))
+                                      {"projectId": "p1", "claimState": _CLAIM}, paginate=False))
     assert not autonomy._is_pi_ceo_orphan(pages[0][0], {"fedcba987654"})

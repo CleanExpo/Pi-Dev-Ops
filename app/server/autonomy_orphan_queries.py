@@ -46,16 +46,25 @@ query RecoveryTargetPiCeoIssues($projectId: String!, $targetState: String!, $aft
 }
 """
 
-# RA-8753: read again immediately before the first recovery write.
+# RA-8753: read again after every id is resolved, immediately before the write.
 _ISSUE_STATE_QUERY = """
 query OrphanIssueState($issueId: String!) {
     issue(id: $issueId) {
         id
         state { name }
+        labels { nodes { id } }
         comments(first: 50, orderBy: createdAt) {
             nodes { body createdAt }
         }
     }
+}
+"""
+
+# RA-8753: the one recovery write. Status and reason label change together, so
+# no other request sits between the fresh read and the move.
+_MOVE_ORPHAN_MUTATION = """
+mutation MoveOrphan($id: String!, $stateId: String!, $labelIds: [String!]!) {
+    issueUpdate(id: $id, input: { stateId: $stateId, labelIds: $labelIds }) { success }
 }
 """
 

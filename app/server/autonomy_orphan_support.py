@@ -86,10 +86,11 @@ def record_recovery_success(log_event, logged: set[str], iid: str, ident: str,
     logged.add(iid)
 
 
-def transition_orphan_issue(transition_issue, log_event, log, api_key: str,
-                            iid: str, ident: str, team_id: str, target: str) -> bool:
+def target_state_id(resolve, log_event, log, api_key: str, ident: str,
+                    team_id: str, target: str) -> str | None:
+    """The recovery status's id, or None (logged) when the team has no such status."""
     try:
-        transition_issue(api_key, iid, target, team_id=team_id)
+        return resolve(api_key, target, team_id=team_id)
     except RuntimeError as exc:
         if "not found" not in str(exc).lower():
             raise
@@ -97,8 +98,24 @@ def transition_orphan_issue(transition_issue, log_event, log, api_key: str,
                     target, team_id, ident)
         log_event({"action": "orphan_recovery_state_missing", "ticket": ident,
                    "team_id": team_id, "target_state": target, "error": str(exc)})
-        return False
-    return True
+        return None
+
+
+def orphan_comment_body(target_state: str, label: str, label_ok: bool, label_error: str) -> str:
+    if label_ok:
+        label_line = f"- Label `{label}` attached.\n"
+    else:
+        label_line = (f"- Blocked reason: **session-lost**. The label `{label}` "
+                      f"could NOT be attached ({label_error or 'no error detail returned'}), "
+                      "so this comment is the reason record until the label is added.\n")
+    return ("🤖 **Pi-CEO orphan recovery — session lost.**\n\n"
+            "The previous Pi-CEO session claimed this ticket but is no "
+            "longer running (likely a Railway restart or process crash "
+            "— in-memory session state did not survive).\n\n"
+            f"- Transitioned to `{target_state}`.\n"
+            f"{label_line}\n"
+            "A human (or the next contract-audit pass) should confirm "
+            "state, remove the blocked-reason label, then move back to `Ready for Pi-Dev`.")
 
 
 def recovery_success_recorded(path: Path, ident: str) -> bool:

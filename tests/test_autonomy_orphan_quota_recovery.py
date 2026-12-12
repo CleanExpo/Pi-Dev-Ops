@@ -44,10 +44,15 @@ class OrphanScenario:
             nodes = [self.issue] if self.issue["state"]["name"] == CLAIM else []
         return {"project": {"issues": {"nodes": nodes}}}
 
-    def transition(self, _key, _iid, state, team_id):
-        self.calls.append("transition")
-        self.maybe_quota("transition")
+    def move(self, _key, _iid, state, label_ids):  # RA-8753: status + labels, one write
+        self.calls.append("move")
+        self.maybe_quota("move")
         self.issue["state"] = {"name": state, "type": "unstarted"}
+        self.issue["labels"]["nodes"] = [{"name": n} for n in label_ids]
+
+    def label_ids(self, _key, _team, name):  # ids resolve to names here
+        self.maybe_quota("label lookup")
+        return name, ""
 
     def label(self, _key, _iid, _team, name):
         self.calls.append("label")
@@ -66,13 +71,15 @@ class OrphanScenario:
         monkeypatch.setitem(sys.modules, "app.server.sessions", fake_mod)
         monkeypatch.setattr(autonomy, "_load_portfolio_projects", lambda: [self.project])
         monkeypatch.setattr(autonomy, "_gql", self.gql)
-        monkeypatch.setattr(autonomy, "transition_issue", self.transition)
+        monkeypatch.setattr(autonomy, "_resolve_state_id", lambda _k, s, team_id=None: s)
+        monkeypatch.setattr(autonomy, "_resolve_or_create_label_detail", self.label_ids)
+        monkeypatch.setattr(autonomy, "move_issue", self.move)
         monkeypatch.setattr(autonomy, "add_label_to_issue", self.label)
         monkeypatch.setattr(autonomy, "comment_on_issue", self.comment)
         monkeypatch.setattr(autonomy, "_log_event", self.events.append)
 
 
-@pytest.mark.parametrize("quota_step", ["transition", "label", "comment"])
+@pytest.mark.parametrize("quota_step", ["label lookup", "move", "comment"])
 def test_orphan_recovery_completes_after_quota_at_each_mutation(monkeypatch, quota_step):
     scenario = OrphanScenario(quota_step)
     scenario.install(monkeypatch)
@@ -236,13 +243,13 @@ def test_ambiguous_comment_success_reconciles_after_restart(monkeypatch, tmp_pat
     monkeypatch.setattr(autonomy_linear_rate, "_rate_limited_until", 0.0)
     autonomy._orphan_recovery_sync("test-key")
     assert [e["action"] for e in scenario.events].count("orphan_recovered") == 1
-    assert scenario.calls == ["label", "transition", "comment"]
+    assert scenario.calls == ["move", "comment"]
     monkeypatch.setattr(autonomy, "_logged_orphan_recoveries", set())
     autonomy._orphan_recovery_sync("test-key")
     persisted = [json.loads(line) for line in autonomy._AUTONOMY_LOG.read_text().splitlines()]
     assert [e["action"] for e in persisted] == [
         "orphan_recovery_attempt", "orphan_recovery_error", "orphan_recovered"]
-    assert scenario.calls == ["label", "transition", "comment"]
+    assert scenario.calls == ["move", "comment"]
 
 
 def test_second_recovery_after_restart_records_its_own_success(monkeypatch):
@@ -261,16 +268,16 @@ def test_second_recovery_after_restart_records_its_own_success(monkeypatch):
     scenario.issue["state"] = {"name": CLAIM, "type": "started"}
     scenario.issue["comments"]["nodes"].append(
         {"body": START["body"].replace("abc12345abcd", "fedcba987654"), "createdAt": "2026-11-30T16:00:00.000Z"})
-    original_transition = scenario.transition
+    original_move = scenario.move
 
-    def interrupted_transition(*args, **kwargs):
-        original_transition(*args, **kwargs)
+    def interrupted_move(*args, **kwargs):
+        original_move(*args, **kwargs)
         raise SystemExit("process stopped before the success event")
 
-    monkeypatch.setattr(autonomy, "transition_issue", interrupted_transition)
+    monkeypatch.setattr(autonomy, "move_issue", interrupted_move)
     with pytest.raises(SystemExit):
         autonomy._orphan_recovery_sync("test-key")
-    monkeypatch.setattr(autonomy, "transition_issue", original_transition)
+    monkeypatch.setattr(autonomy, "move_issue", original_move)
     monkeypatch.setattr(autonomy, "_logged_orphan_recoveries", set())
     calls_before_restart = scenario.calls[:]
     autonomy._orphan_recovery_sync("test-key")
