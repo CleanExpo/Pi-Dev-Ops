@@ -1,0 +1,52 @@
+{
+  "schema": "done/1",
+  "work_id": "w_270bef78134a",
+  "version": 1,
+  "supersedes": null,
+  "goal": "RA-8753: startup orphan recovery reads and moves only tickets in the claim status Pi-Dev: In Progress, re-reads before the first write, and skips on a newer takeover or human comment",
+  "created_at_utc": "2026-12-12T22:55:17Z",
+  "identity_key": "ra-8753-orphan-recovery@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/ra-8753",
+  "baseline_observed": {
+    "head": "8614c8a84013b9a3a4042fafb2c678b0e965eca2",
+    "branch": "ra-8753-orphan-recovery",
+    "dirty_count": 0
+  },
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "At HEAD the six orphan-recovery test files pass under the clean environment: claim guard, contract, quota recovery, watchdog, rate-limit repair and off-loop",
+      "recipe": "python3 .claude/done/work/w_270bef78134a/checks.py tests",
+      "timeout": 600
+    },
+    {
+      "id": "C2",
+      "text": "Red control: the final claim-guard tests fail (24 or more) against base 96aa87e6, where recovery read every started ticket and checked no status",
+      "recipe": "python3 .claude/done/work/w_270bef78134a/checks.py red",
+      "timeout": 600
+    },
+    {
+      "id": "C3",
+      "text": "Mutation control: with the one claim-status comparison in autonomy_orphan_guard removed, the claim-guard tests fail (9 or more), including In Review and status-changed-between-read-and-write",
+      "recipe": "python3 .claude/done/work/w_270bef78134a/checks.py mutant",
+      "timeout": 600
+    },
+    {
+      "id": "C4",
+      "text": "ruff is clean on app/ (the CI scope) and on the four changed test files",
+      "recipe": "python3 .claude/done/work/w_270bef78134a/checks.py lint",
+      "timeout": 300
+    },
+    {
+      "id": "C5",
+      "text": "The file-length and function-length ratchets pass",
+      "recipe": "python3 .claude/done/work/w_270bef78134a/checks.py size",
+      "timeout": 300
+    },
+    {
+      "id": "C6",
+      "text": "The branch changes only the eight RA-8753 files and this finish line",
+      "recipe": "python3 .claude/done/work/w_270bef78134a/checks.py scope",
+      "timeout": 120
+    }
+  ]
+}
