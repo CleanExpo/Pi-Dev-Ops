@@ -34,33 +34,28 @@ import re
 import sys
 from pathlib import Path
 
+# UNI-2800: one bank. Run as "python scripts/x.py", sys.path[0] is scripts/, not the repo root, so put the
+# root on the path (derived from __file__) before importing it by its one name, scripts.secret_bank.
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+try:
+    from scripts.secret_bank import TRANSCRIPT_PATTERNS as _SECRET_PATTERNS
+except ImportError as exc:
+    if __name__ == "__main__":
+        print(f"cannot load scripts.secret_bank: {exc}", file=sys.stderr)
+        sys.exit(2)
+    raise
+
 HOME = Path.home()
 LAKE = HOME / ".claude" / "projects"
 VAULT = HOME / "2nd Brain" / "2nd Brain"
 DEFAULT_OUT = VAULT / "process" / "sessions"
 MARKER = VAULT / "process" / ".sync-claude-sessions.json"
 
-# ── Secret redaction bank ────────────────────────────────────────────────────
-# Mirrors scripts/secrets_check.py _SECRET_PATTERNS and EXTENDS it with the
-# shapes that bank misses but our transcripts actually contain.
-_SECRET_PATTERNS: list[tuple[str, str]] = [
-    (r"sk-ant-oat[0-9A-Za-z\-_]{20,}", "ANTHROPIC_OAUTH"),      # not in secrets_check
-    (r"sk-ant-api[0-9A-Za-z\-_]{20,}", "ANTHROPIC_API"),
-    (r"AIza[0-9A-Za-z\-_]{20,}", "GOOGLE_API"),                 # not in secrets_check
-    (r"ghp_[0-9A-Za-z]{30,}", "GITHUB_PAT"),
-    (r"gho_[0-9A-Za-z]{30,}", "GITHUB_OAUTH"),
-    (r"github_pat_[0-9A-Za-z_]{30,}", "GITHUB_FINE_PAT"),
-    (r"lin_api_[0-9A-Za-z]{30,}", "LINEAR_API"),
-    (r"xox[baprs]-[0-9A-Za-z\-]{10,}", "SLACK_TOKEN"),
-    (r"AKIA[0-9A-Z]{16}", "AWS_KEY"),
-    (r"(?:sk|rk|pk)_live_[0-9A-Za-z]{20,}", "STRIPE_LIVE"),
-    (r"sk-[a-zA-Z0-9]{48}", "OPENAI_API"),
-    (r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}", "JWT"),
-    (r"-----BEGIN (?:RSA|EC|DSA|OPENSSH) PRIVATE KEY-----", "PRIVATE_KEY"),
-    (r"(?i)(?:password|passwd|pwd)\s*[=:]\s*['\"]?[^\s'\"]{8,}", "PASSWORD_ASSIGN"),
-    (r"(?i)(?:secret|api_key|apikey|access_token|auth_token)\s*[=:]\s*['\"]?[A-Za-z0-9\-._~+/]{12,}", "SECRET_ASSIGN"),
-    (r"(?i)bearer\s+[0-9a-zA-Z\-._~+/]{20,}", "BEARER"),
-]
+# ── Secret redaction bank ────────────────────────────────────────────────────────────────────
+# The list lives in scripts/secret_bank.py (UNI-2800), the one owner of every secret-shaped list. The name
+# below stays as an alias of that same object: app/server/conversation_redaction.py imports it from here.
 _COMPILED = [(re.compile(p), tag) for p, tag in _SECRET_PATTERNS]
 
 
