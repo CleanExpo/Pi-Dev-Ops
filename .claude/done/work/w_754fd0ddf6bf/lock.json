@@ -1,0 +1,12 @@
+{
+  "schema": "done/1",
+  "work_id": "w_754fd0ddf6bf",
+  "contract_digest": "8350e58aef54bb7d0e4da5eb907ffe160fa4d7e48d3f957ec9c9fc0f6b49d73a",
+  "baseline_head": "485fa5fb8e208a19ba1e0d3c3468bb2173ea6669",
+  "identity_key": "ra-8753-orphan-recovery@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/ra-8753",
+  "locked_at_utc": "2026-12-12T23:37:58Z",
+  "criteria_count": 7,
+  "recipe_pins": {
+    "work/w_754fd0ddf6bf/checks.py": "21179ecbc6f19b6a1b1c9b951983cd7cc6ad8d0be084f75c1708694b780697a5"
+  }
+}
