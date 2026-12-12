@@ -7,8 +7,10 @@ goes red there (tests/mutation_harness.py). Samples come from committed expected
 from __future__ import annotations
 
 import ast
+import os
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -20,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import scripts.secret_bank as bank  # noqa: E402
 import secret_bank_expected as expected  # noqa: E402
+import mutation_harness as harness  # noqa: E402
 from mutation_harness import assert_goes_red  # noqa: E402
 from secret_bank_samples import KEY_HEADERS, key_block, sample_for  # noqa: E402
 
@@ -207,3 +210,30 @@ def test_mutant_run_steps_goes_red(name):
     test_file, test_name, edits = RUN_STEPS_MUTANTS[name]
     edits = edits() if callable(edits) else edits  # built lazily: the temp tree's copy of this file has no AWS_KEY line to drop
     assert_goes_red(test_file, test_name, edits)
+
+
+# --- harness proof (iii): the mutant is what runs, never the repo and never stale bytecode ---------------
+
+_GHP = 'r"ghp_[0-9A-Za-z]{36}", "GitHub personal access token", "critical"'
+
+
+def test_harness_refuses_a_mutant_run_that_imports_from_outside_the_temp_tree():
+    edit = [("scripts/secret_bank.py", _GHP, _GHP.replace("{36}", "{35}"))]
+    rc, out = harness.run_mutant(TEST, "test_lists_equal_the_a733d64f_snapshot", edit, import_from=ROOT)
+    assert rc != 0 and "MUTANT NOT LOADED FROM THE TEMP TREE" in out, out[-800:]
+
+
+def test_same_second_same_size_edit_hits_stale_bytecode_without_the_fix_and_the_harness_is_immune():
+    node = "tests/%s::test_lists_equal_the_a733d64f_snapshot" % TEST
+    with tempfile.TemporaryDirectory(prefix="uni2800-stale-") as tmp:
+        root = Path(tmp)
+        harness._copy_tree(root, TEST)
+        keep = {"PYTHONDONTWRITEBYTECODE": ""}  # the old behaviour: bytecode written
+        assert harness._pytest(root, node, keep)[0] == 0
+        target = root / "scripts" / "secret_bank.py"
+        stamp = os.stat(str(target))
+        target.write_text(target.read_text(encoding="utf-8").replace(_GHP, _GHP.replace("{36}", "{35}"), 1), encoding="utf-8")
+        os.utime(str(target), (stamp.st_atime, stamp.st_mtime))
+        assert os.stat(str(target)).st_size == stamp.st_size
+        assert harness._pytest(root, node, keep)[0] == 0, "the hazard must be real: the old harness passed this mutant"
+    assert_goes_red(TEST, "test_lists_equal_the_a733d64f_snapshot", [("scripts/secret_bank.py", _GHP, _GHP.replace("{36}", "{35}"))])
