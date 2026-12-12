@@ -1,0 +1,144 @@
+"""tests/test_run_steps_guards.py - UNI-2800 Slice 1: the guards on mesh/run_steps.py's exits.
+
+Non-regular and unreachable paths, a bank pattern that does not compile, a closed stderr, bounded redaction
+time, and a mutant per guard proving its test goes red. Split from tests/test_run_steps.py (file length).
+Python 3.9 safe, never imports app.server (L5). Synthetic values only (public repo).
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "mesh"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import run_steps as rs  # noqa: E402
+import scripts.secret_bank as bank  # noqa: E402
+from mutation_harness import assert_goes_red  # noqa: E402
+from run_steps_helpers import assistant, dump_lines  # noqa: E402
+
+
+def _run(tmp_path, lines, name="t.jsonl"):
+    dump_lines(tmp_path / name, lines)
+    return rs.run_steps(str(tmp_path / name))
+
+
+# --- paths that exist but are not a readable regular file -------------------------------------------
+
+
+def _outcome_within(path, seconds):
+    """Run run_steps(path) in a child process; its outcome, or 'HUNG' when it does not return in time."""
+    code = ("import sys; sys.path[:0] = [%r, %r]; import run_steps; print(run_steps.run_steps(%r)['outcome'])"
+            % (str(ROOT), str(ROOT / "mesh"), str(path)))
+    try:
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return "HUNG"
+    return done.stdout.strip()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this OS")
+def test_a_path_that_is_not_a_regular_file_is_unreadable_and_never_blocks(tmp_path):
+    fifo = tmp_path / "pipe.jsonl"
+    os.mkfifo(str(fifo))
+    assert _outcome_within(fifo, 20) == "unreadable"
+    if os.path.exists("/dev/zero"):
+        assert _outcome_within("/dev/zero", 20) == "unreadable"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission and symlink semantics")
+def test_a_path_that_exists_but_cannot_be_reached_is_unreadable_not_no_transcript(tmp_path):
+    loop = tmp_path / "loop.jsonl"
+    os.symlink(str(loop), str(loop))
+    assert rs.run_steps(str(loop))["outcome"] == "unreadable"
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "t.jsonl").write_text(json.dumps(assistant("SYNTH-x")) + "\n")
+    locked.chmod(0)
+    try:
+        if os.access(str(locked / "t.jsonl"), os.R_OK):
+            pytest.skip("running with privileges that ignore directory permissions")
+        assert rs.run_steps(str(locked / "t.jsonl"))["outcome"] == "unreadable"
+    finally:
+        locked.chmod(0o700)
+
+
+# --- bank and stderr guards -----------------------------------------------------------------
+
+
+def test_a_bank_pattern_that_does_not_compile_refuses_as_bank_incomplete(tmp_path, monkeypatch, capsys):
+    broken = [(r"(unclosed", tag) if tag == "AWS_KEY" else (p, tag) for p, tag in bank.REDACTION_BANK]
+    monkeypatch.setattr(bank, "REDACTION_BANK", broken)
+    result = _run(tmp_path, [assistant("SYNTH-x")])
+    assert (result["outcome"], result["steps"]) == ("bank_incomplete", [])
+    err = capsys.readouterr().err
+    assert err.startswith("mesh:") and "does not compile" in err and len(err.strip().splitlines()) == 1
+
+
+def test_a_closed_stderr_does_not_break_the_call(tmp_path, monkeypatch):
+    class Closed:
+        def write(self, _text):
+            raise ValueError("I/O operation on closed file")
+
+        def flush(self):
+            raise ValueError("I/O operation on closed file")
+
+    monkeypatch.setattr(sys, "stderr", Closed())
+    result = _run(tmp_path, [assistant("SYNTH-one"), "{not json"])
+    assert result["outcome"] == "partial" and [s["text"] for s in result["steps"]] == ["SYNTH-one"]
+
+
+RUN_STEPS = "mesh/run_steps.py"
+_COMPILE_GUARD = "    except (re.error, TypeError, ValueError):\n"
+_WARN_GUARD = ('    try:\n        print("mesh: " + message, file=sys.stderr)\n'
+               '    except Exception:  # noqa: BLE001 - a closed stderr must not break the claim path\n        pass\n')
+_REG_GUARD = "        if not stat.S_ISREG(os.fstat(fd).st_mode):\n"
+_ABSENT_GUARD = '    except FileNotFoundError:\n        return "no_transcript"\n    except (OSError, ValueError, TypeError):\n'
+
+
+@pytest.mark.parametrize("target, old, new", [
+    ("test_a_bank_pattern_that_does_not_compile_refuses_as_bank_incomplete", _COMPILE_GUARD,
+     "    except (TypeError, ValueError):\n"),
+    ("test_a_closed_stderr_does_not_break_the_call", _WARN_GUARD, '    print("mesh: " + message, file=sys.stderr)\n'),
+    ("test_a_path_that_is_not_a_regular_file_is_unreadable_and_never_blocks", _REG_GUARD, "        if False:\n"),
+    ("test_a_path_that_exists_but_cannot_be_reached_is_unreadable_not_no_transcript", _ABSENT_GUARD,
+     '    except OSError:\n        return "no_transcript"\n    except (ValueError, TypeError):\n'),
+], ids=["compile", "stderr", "regular-file", "unreachable"])
+def test_mutant_each_guard_removed_turns_its_test_red(target, old, new):
+    if target.endswith("never_blocks") and not hasattr(os, "mkfifo"):
+        pytest.skip("no named pipes on this OS")
+    if target.endswith("not_no_transcript") and os.name != "posix":
+        pytest.skip("POSIX permission and symlink semantics")
+    assert old in (ROOT / RUN_STEPS).read_text(encoding="utf-8")
+    assert_goes_red("test_run_steps_guards.py", target, [(RUN_STEPS, old, new)])
+
+
+# --- redaction time ---------------------------------------------------------------------------
+
+
+def test_redaction_is_bounded_in_time_on_repeated_secret_prefixes(tmp_path):
+    """Every field is redacted whole before the cap, so one slow pattern stalls the claim path. Each line is one
+    1 MB field made of a bank sample's opening repeated (no closing part), the shape that makes a backtracking
+    pattern retry at every start: run_steps must finish every file well inside the limit."""
+    import run_steps_helpers as helpers
+    fillers = ["eyJ", "eyJa", "eyJ" + "a" * 11 + ".", " eyJ" + "a" * 11 + "."]
+    for _label, text, _body in helpers.samples():
+        fillers += [text[: max(1, len(text) // 2)], text[:-1]]
+    for index, filler in enumerate(fillers):
+        field = filler * (1024 * 1024 // len(filler))
+        dump_lines(tmp_path / ("slow-%d.jsonl" % index), [assistant([{"type": "text", "text": field}])])
+    code = ("import sys, glob; sys.path[:0] = [%r, %r]; import run_steps\n"
+            "for p in sorted(glob.glob(%r)): print(run_steps.run_steps(p)['outcome'])"
+            % (str(ROOT), str(ROOT / "mesh"), str(tmp_path / "slow-*.jsonl")))
+    try:
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        pytest.fail("redaction did not finish %d 1 MB fields within 120 s" % len(fillers))
+    assert done.stdout.split() == ["ok"] * len(fillers), done.stderr[-2000:]
