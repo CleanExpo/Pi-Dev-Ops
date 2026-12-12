@@ -44,11 +44,11 @@ class OrphanScenario:
             nodes = [self.issue] if self.issue["state"]["name"] == CLAIM else []
         return {"project": {"issues": {"nodes": nodes}}}
 
-    def move(self, _key, _iid, state, label_ids):  # RA-8753: status + labels, one write
+    def move(self, _key, _iid, state, label_id):  # RA-8753: status + label added, one write
         self.calls.append("move")
         self.maybe_quota("move")
         self.issue["state"] = {"name": state, "type": "unstarted"}
-        self.issue["labels"]["nodes"] = [{"name": n} for n in label_ids]
+        self.issue["labels"]["nodes"].append({"name": label_id})
 
     def label_ids(self, _key, _team, name):  # ids resolve to names here
         self.maybe_quota("label lookup")

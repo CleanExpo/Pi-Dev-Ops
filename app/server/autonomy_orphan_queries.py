@@ -52,7 +52,6 @@ query OrphanIssueState($issueId: String!) {
     issue(id: $issueId) {
         id
         state { name }
-        labels { nodes { id } }
         comments(first: 50, orderBy: createdAt) {
             nodes { body createdAt }
         }
@@ -60,11 +59,12 @@ query OrphanIssueState($issueId: String!) {
 }
 """
 
-# RA-8753: the one recovery write. Status and reason label change together, so
-# no other request sits between the fresh read and the move.
+# RA-8753: the one recovery write, right after the fresh read: the status, plus
+# the reason label through addedLabelIds. Never labelIds, which replaces the
+# whole set and drops every label a first-page read did not return.
 _MOVE_ORPHAN_MUTATION = """
-mutation MoveOrphan($id: String!, $stateId: String!, $labelIds: [String!]!) {
-    issueUpdate(id: $id, input: { stateId: $stateId, labelIds: $labelIds }) { success }
+mutation MoveOrphan($id: String!, $input: IssueUpdateInput!) {
+    issueUpdate(id: $id, input: $input) { success }
 }
 """
 

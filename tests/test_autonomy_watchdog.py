@@ -186,7 +186,7 @@ def test_orphan_recovery_routes_per_team_state(monkeypatch: pytest.MonkeyPatch) 
 
     transitions: list[tuple[str, str, str]] = []
 
-    def fake_move(api_key, issue_id, state_name, label_ids):  # ids resolve to names
+    def fake_move(api_key, issue_id, state_name, label_id):  # ids resolve to names
         transitions.append((issue_id, state_name, ""))
 
     def issue(team_label: str) -> dict:

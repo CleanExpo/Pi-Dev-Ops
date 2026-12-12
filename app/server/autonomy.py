@@ -656,10 +656,18 @@ def _comment_on_orphan(api_key: str, iid: str, target_state: str,
     return True
 
 
-def move_issue(api_key: str, issue_id: str, state_id: str, label_ids: list[str]) -> None:
-    """One issueUpdate: status and labels together (RA-8753)."""
-    _gql(api_key, _MOVE_ORPHAN_MUTATION,
-         {"id": issue_id, "stateId": state_id, "labelIds": label_ids})
+def move_issue(api_key: str, issue_id: str, state_id: str, label_id: str | None) -> None:
+    """One issueUpdate: the status, plus the reason label added, never a label set (RA-8753)."""
+    update = {"stateId": state_id, **({"addedLabelIds": [label_id]} if label_id else {})}
+    data = _gql(api_key, _MOVE_ORPHAN_MUTATION, {"id": issue_id, "input": update})
+    if not ((data or {}).get("issueUpdate") or {}).get("success"):
+        raise RuntimeError("issueUpdate did not report success")
+
+
+def _current_live_ids() -> set[str]:
+    """Sampled at every ownership check, never once per scan (RA-8753 review round 2)."""
+    from .sessions import _sessions  # late import to avoid circular
+    return _live_session_ids(dict(_sessions))
 
 
 def _move_owned_orphan(api_key: str, issue: dict, team_id: str, target: str,
@@ -676,15 +684,13 @@ def _move_owned_orphan(api_key: str, issue: dict, team_id: str, target: str,
     if fresh is None:
         return None
     record_recovery_attempt(_log_event, _logged_orphan_recoveries, iid, ident, target)
-    kept = {n["id"] for n in (fresh.get("labels") or {}).get("nodes") or [] if n.get("id")}
-    move_issue(api_key, iid, state_id, sorted(kept | ({label_id} if label_id else set())))
+    move_issue(api_key, iid, state_id, label_id)
     return (True, "") if label_id else _label_failed(ident, label_error)
 
 
-def _recover_claimed(api_key: str, issue: dict, team_id: str, target: str,
-                     live_ids: set[str]) -> int:
+def _recover_claimed(api_key: str, issue: dict, team_id: str, target: str) -> int:
     def owner_gone(ticket: dict) -> bool:
-        return _is_pi_ceo_orphan(ticket, live_ids)
+        return _is_pi_ceo_orphan(ticket, _current_live_ids())
     if not listed_owner_gone(issue, owner_gone, _log_event):
         return 0
     moved = _move_owned_orphan(api_key, issue, team_id, target, owner_gone)
@@ -715,15 +721,14 @@ def _repair_target(api_key: str, issue: dict, team_id: str, target: str) -> int:
     return 0
 
 
-def _recover_orphan_issue(api_key: str, project: dict, issue: dict,
-                          live_ids: set[str] = frozenset()) -> int:
+def _recover_orphan_issue(api_key: str, project: dict, issue: dict) -> int:
     iid, ident, team_id = issue["id"], issue.get("identifier", "?"), project["team_id"]
     target_state = _recovery_state_for(team_id)
     already_target = (issue.get("state") or {}).get("name", "").lower() == target_state.lower()
     try:
         if already_target:
             return _repair_target(api_key, issue, team_id, target_state)
-        return _recover_claimed(api_key, issue, team_id, target_state, live_ids)
+        return _recover_claimed(api_key, issue, team_id, target_state)
     except LinearRateLimitError as exc:
         _logged_orphan_recoveries.discard(iid)
         _log_event({"action": "orphan_recovery_error", "ticket": ident,
@@ -763,7 +768,7 @@ def _orphan_recovery_sync(api_key: str) -> None:
                         if not _is_pi_ceo_orphan(issue, live_ids):
                             continue
                         seen.add(issue["id"])
-                        reverted += _recover_orphan_issue(api_key, p, issue, live_ids)
+                        reverted += _recover_orphan_issue(api_key, p, issue)
             except LinearRateLimitError:
                 raise
             except Exception as exc:

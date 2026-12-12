@@ -8,7 +8,8 @@ on the listed copy and again on a fresh read taken after every id is resolved
 and immediately before the one write:
 
 1. the claim status (`CLAIM_STATUS_NAME`);
-2. no live session among the sessions its comments name;
+2. no live session among the sessions its comments name, with the local
+   session registry sampled at each check, not once per scan;
 3. no takeover or other non-Pi-CEO comment since the session last spoke.
 
 Any doubt is a skip, recorded as an `orphan_recovery_skipped` event with the
@@ -93,7 +94,7 @@ def listed_owner_gone(issue: dict, owner_gone, log_event) -> bool:
 
 
 def fresh_if_owner_gone(gql, api_key: str, issue: dict, owner_gone, log_event) -> dict | None:
-    """Read the ticket again; return it (with its label ids) only if it still qualifies.
+    """Read the ticket again; return it only if it still qualifies.
 
     Its comments are judged together with the listed ones, so the order Linear
     returns `first: 50` in is not relied on. Read errors propagate."""

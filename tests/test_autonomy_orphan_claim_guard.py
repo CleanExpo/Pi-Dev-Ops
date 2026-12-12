@@ -22,16 +22,18 @@ _PULSE = {"body": "**Pulse** 2026-11-30T15:14:21Z\nPhase: `running`\nSession: `d
 _TEAMS = [(autonomy._RA_TEAM_ID, "Pi-Dev: Blocked"), (autonomy._DR_NRPG_TEAM_ID, "Todo")]
 
 
-def _linear(ticket, queries, fresh_state, reread, reread_comments):
+def _linear(ticket, queries, fresh_state, reread, reread_comments, on_reread=None):
     """A fake Linear: the planted ticket for any claim scan, and the fresh read."""
     def gql(api_key, query, variables=None):
         queries.append((query, dict(variables or {})))
         if "OrphanIssueState" in query:
             if isinstance(reread, Exception):
                 raise reread
+            if on_reread:
+                on_reread()
             fresh = list(ticket["comments"]["nodes"]) + list(reread_comments)
             return {"issue": {"id": "iss-9", "state": {"name": fresh_state},
-                              "labels": {"nodes": [{"id": "keep"}]}, "comments": {"nodes": fresh}}}
+                              "comments": {"nodes": fresh}}}
         if "RecoveryTargetPiCeoIssues" in query:
             hit = ticket["state"]["name"] == variables["targetState"]
             return {"project": {"issues": {"nodes": [ticket] if hit else []}}}
@@ -39,7 +41,8 @@ def _linear(ticket, queries, fresh_state, reread, reread_comments):
     return gql
 
 
-def _recover(team_id, state, *, comments=None, reread=None, reread_comments=(), live=None):
+def _recover(team_id, state, *, comments=None, reread=None, reread_comments=(), live=None,
+             on_reread=None):
     """Run the real startup recovery once; return (writes, events, queries).
 
     Ids resolve to their names. `queries` also records the two id lookups as
@@ -49,14 +52,14 @@ def _recover(team_id, state, *, comments=None, reread=None, reread_comments=(), 
               "comments": {"nodes": comments or [_STARTED, _PULSE]}}
     writes, events, queries = [], [], []
 
-    def move(k, iid, state_id, label_ids):
+    def move(k, iid, state_id, label_id):
         queries.append(("<move>", {}))
-        writes.extend([("move", state_id), ("labels", tuple(label_ids))])
+        writes.extend([("move", state_id), ("added", label_id)])
 
     project = {"project_id": "p1", "team_id": team_id, "repo_url": "x", "name": "P"}
     with patch.object(autonomy, "_load_portfolio_projects", return_value=[project]), \
          patch.object(autonomy, "_gql", side_effect=_linear(
-             ticket, queries, reread or state, reread, reread_comments)), \
+             ticket, queries, reread or state, reread, reread_comments, on_reread)), \
          patch.object(autonomy, "_resolve_state_id", side_effect=lambda k, s, team_id=None:
                       queries.append(("<state ids>", {})) or s), \
          patch.object(autonomy, "_resolve_or_create_label_detail", side_effect=lambda k, t, n:
@@ -106,7 +109,7 @@ def test_claim_sets_the_same_status_constant(monkeypatch):
 def test_claimed_ticket_with_dead_session_is_moved(team_id, target):
     writes, events, _ = _recover(team_id, _CLAIM)
     assert ("move", target) in writes
-    assert ("labels", ("keep", "pi-dev:blocked-reason:session-lost")) in writes
+    assert ("added", "pi-dev:blocked-reason:session-lost") in writes
     assert _skips(events) == []
 
 
@@ -241,3 +244,14 @@ def test_started_scan_checks_live_session_beyond_first_comment_page():
     pages = list(autonomy.issue_pages(gql, "test-key", autonomy._IN_PROGRESS_QUERY,
                                       {"projectId": "p1", "claimState": _CLAIM}, paginate=False))
     assert not autonomy._is_pi_ceo_orphan(pages[0][0], {"fedcba987654"})
+
+
+@pytest.mark.parametrize("team_id,target", _TEAMS)
+def test_a_session_that_resumes_during_the_scan_is_not_moved(team_id, target):
+    """Review round 2 (P1): liveness was a snapshot taken before the scan, so a
+    session interrupted at scan start and running again by the fresh read was moved."""
+    session = type("S", (), {"status": "interrupted"})()
+    resume = lambda: setattr(session, "status", "building")  # noqa: E731
+    writes, events, _ = _recover(team_id, _CLAIM, live={"deadbeefdead": session},
+                                 on_reread=resume)
+    assert writes == [] and _skips(events) == ["live_session"]
