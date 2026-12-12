@@ -22,6 +22,7 @@ import run_steps as rs  # noqa: E402
 import run_steps_fixture as fixture  # noqa: E402
 import scripts.secret_bank as bank  # noqa: E402
 from run_steps_helpers import assistant, dump_lines, run_channel, tool_line  # noqa: E402
+from mutation_harness import assert_goes_red  # noqa: E402
 
 OUTCOMES = {"ok", "ok_truncated", "partial", "empty", "unrecognised", "no_transcript", "unreadable", "bank_incomplete"}
 STEP_KEYS = {"i", "role", "kind", "text", "tool", "input", "call", "status", "length"}
@@ -233,6 +234,53 @@ def test_a_bank_that_is_incomplete_refuses_and_says_which_tag(tmp_path, monkeypa
     err = capsys.readouterr().err
     assert err.startswith("mesh:") and "AWS_KEY" in err and len(err.strip().splitlines()) == 1
     assert _run(tmp_path, [assistant("SYNTH-x")], "again.jsonl")["outcome"] == "bank_incomplete"
+
+
+def test_a_bank_pattern_that_does_not_compile_refuses_as_bank_incomplete(tmp_path, monkeypatch, capsys):
+    broken = [(r"(unclosed", tag) if tag == "AWS_KEY" else (p, tag) for p, tag in bank.REDACTION_BANK]
+    monkeypatch.setattr(bank, "REDACTION_BANK", broken)
+    result = _run(tmp_path, [assistant("SYNTH-x")])
+    assert (result["outcome"], result["steps"]) == ("bank_incomplete", [])
+    err = capsys.readouterr().err
+    assert err.startswith("mesh:") and "does not compile" in err and len(err.strip().splitlines()) == 1
+
+
+def test_a_closed_stderr_does_not_break_the_call(tmp_path, monkeypatch):
+    class Closed:
+        def write(self, _text):
+            raise ValueError("I/O operation on closed file")
+
+        def flush(self):
+            raise ValueError("I/O operation on closed file")
+
+    monkeypatch.setattr(sys, "stderr", Closed())
+    result = _run(tmp_path, [assistant("SYNTH-one"), "{not json"])
+    assert result["outcome"] == "partial" and [s["text"] for s in result["steps"]] == ["SYNTH-one"]
+
+
+RUN_STEPS = "mesh/run_steps.py"
+_COMPILE_GUARD = "    except (re.error, TypeError, ValueError):\n"
+_WARN_GUARD = ('    try:\n        print("mesh: " + message, file=sys.stderr)\n'
+               '    except Exception:  # noqa: BLE001 - a closed stderr must not break the claim path\n        pass\n')
+_REG_GUARD = "        if not stat.S_ISREG(os.fstat(fd).st_mode):\n"
+_ABSENT_GUARD = '    except FileNotFoundError:\n        return "no_transcript"\n    except (OSError, ValueError, TypeError):\n'
+
+
+@pytest.mark.parametrize("target, old, new", [
+    ("test_a_bank_pattern_that_does_not_compile_refuses_as_bank_incomplete", _COMPILE_GUARD,
+     "    except (TypeError, ValueError):\n"),
+    ("test_a_closed_stderr_does_not_break_the_call", _WARN_GUARD, '    print("mesh: " + message, file=sys.stderr)\n'),
+    ("test_a_path_that_is_not_a_regular_file_is_unreadable_and_never_blocks", _REG_GUARD, "        if False:\n"),
+    ("test_a_path_that_exists_but_cannot_be_reached_is_unreadable_not_no_transcript", _ABSENT_GUARD,
+     '    except OSError:\n        return "no_transcript"\n    except (ValueError, TypeError):\n'),
+], ids=["compile", "stderr", "regular-file", "unreachable"])
+def test_mutant_each_guard_removed_turns_its_test_red(target, old, new):
+    if target.endswith("never_blocks") and not hasattr(os, "mkfifo"):
+        pytest.skip("no named pipes on this OS")
+    if target.endswith("not_no_transcript") and os.name != "posix":
+        pytest.skip("POSIX permission and symlink semantics")
+    assert old in (ROOT / RUN_STEPS).read_text(encoding="utf-8")
+    assert_goes_red("test_run_steps.py", target, [(RUN_STEPS, old, new)])
 
 
 # --- caps (R6, R7) ---------------------------------------------------------------------------------
