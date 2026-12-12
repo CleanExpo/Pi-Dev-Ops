@@ -85,6 +85,11 @@ SECRETS_CHECK_PATTERNS: list[tuple[str, str, str]] = [
 # there is none), and an unquoted scheme://user:password@host URI with bounded quantifiers.
 # 3 onward: each TRANSCRIPT_PATTERNS entry with its own tag, then each SECRETS_CHECK_PATTERNS regex not
 # already present, under a tag written here. SCANNER_PATTERNS adds none: all ten are in the list above.
+# The two JWT entries are the linear-time form of their detection pattern (UNI-2800 review): the plain form
+# retries at every `eyJ` inside one run of token characters, so a long run took minutes per field, and every field
+# is redacted whole before the cap. The linear form starts only at a token boundary, reads the first segment once
+# (a lookahead capture, replayed by backreference, is an atomic group in Python 3.9) and covers every original
+# match: it redacts the whole token, glued prefix included. tests/test_secret_bank.py checks both properties.
 REDACTION_BANK: list[tuple[str, str]] = [
     (r"(?s)-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\Z)", "PRIVATE_KEY_BLOCK"),
     (r"(?i)\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\x27\x22<>]{1,128}:[^\s@\x27\x22<>/]{1,256}@[^\s\x27\x22<>]{1,256}", "CONNECTION_URI"),
@@ -99,7 +104,7 @@ REDACTION_BANK: list[tuple[str, str]] = [
     (r"AKIA[0-9A-Z]{16}", "AWS_KEY"),
     (r"(?:sk|rk|pk)_live_[0-9A-Za-z]{20,}", "STRIPE_LIVE"),
     (r"sk-[a-zA-Z0-9]{48}", "OPENAI_API"),
-    (r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}", "JWT"),
+    (r"(?<![A-Za-z0-9_\-])(?=[A-Za-z0-9_\-]*?eyJ[A-Za-z0-9_\-]{10})(?=([A-Za-z0-9_\-]+))\1\.(?=([A-Za-z0-9_\-]{10,}))\2\.[A-Za-z0-9_\-]{10,}", "JWT"),
     (r"-----BEGIN (?:RSA|EC|DSA|OPENSSH) PRIVATE KEY-----", "PRIVATE_KEY"),
     ('(?i)(?:password|passwd|pwd)\\s*[=:]\\s*[\'\\"]?[^\\s\'\\"]{8,}', "PASSWORD_ASSIGN"),
     ('(?i)(?:secret|api_key|apikey|access_token|auth_token)\\s*[=:]\\s*[\'\\"]?[A-Za-z0-9\\-._~+/]{12,}', "SECRET_ASSIGN"),
@@ -111,7 +116,7 @@ REDACTION_BANK: list[tuple[str, str]] = [
     ('(?i)(password|passwd|pwd)\\s*=\\s*[\'\\"][^\'\\"\\n]{8,}[\'\\"]', "PASSWORD_QUOTED"),
     ('(?i)(secret|api_key|apikey|token)\\s*=\\s*[\'\\"][^\'\\"\\n]{8,}[\'\\"]', "SECRET_QUOTED"),
     ('(?i)(?:db|database)_?(?:url|uri|connection)\\s*=\\s*[\'\\"]postgresql://[^\'\\"]+[\'\\"]', "DB_CONNECTION_STRING"),
-    (r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}", "JWT_SERVICE_ROLE"),
+    (r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*?eyJ[A-Za-z0-9_-]{10})(?=([A-Za-z0-9_-]+))\1\.eyJ(?=([A-Za-z0-9_-]{10,}))\2\.[A-Za-z0-9_-]{20,}", "JWT_SERVICE_ROLE"),
     (r"\b(sk|rk)_live_[0-9A-Za-z]{16,}", "STRIPE_LIVE_KEY"),
     (r"\b(sk|rk)_test_[0-9A-Za-z]{16,}", "STRIPE_TEST_KEY"),
     (r"\b\d{8,10}:AA[0-9A-Za-z_-]{32,}", "TELEGRAM_BOT_TOKEN"),

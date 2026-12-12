@@ -147,6 +147,43 @@ def test_missing_path_is_no_transcript_and_a_directory_is_unreadable(tmp_path, c
     assert len(err) == 1 and err[0].startswith("mesh:")
 
 
+def _outcome_within(path, seconds):
+    """Run run_steps(path) in a child process; its outcome, or 'HUNG' when it does not return in time."""
+    code = ("import sys; sys.path[:0] = [%r, %r]; import run_steps; print(run_steps.run_steps(%r)['outcome'])"
+            % (str(ROOT), str(ROOT / "mesh"), str(path)))
+    try:
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return "HUNG"
+    return done.stdout.strip()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this OS")
+def test_a_path_that_is_not_a_regular_file_is_unreadable_and_never_blocks(tmp_path):
+    fifo = tmp_path / "pipe.jsonl"
+    os.mkfifo(str(fifo))
+    assert _outcome_within(fifo, 20) == "unreadable"
+    if os.path.exists("/dev/zero"):
+        assert _outcome_within("/dev/zero", 20) == "unreadable"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission and symlink semantics")
+def test_a_path_that_exists_but_cannot_be_reached_is_unreadable_not_no_transcript(tmp_path):
+    loop = tmp_path / "loop.jsonl"
+    os.symlink(str(loop), str(loop))
+    assert rs.run_steps(str(loop))["outcome"] == "unreadable"
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "t.jsonl").write_text(json.dumps(assistant("SYNTH-x")) + "\n")
+    locked.chmod(0)
+    try:
+        if os.access(str(locked / "t.jsonl"), os.R_OK):
+            pytest.skip("running with privileges that ignore directory permissions")
+        assert rs.run_steps(str(locked / "t.jsonl"))["outcome"] == "unreadable"
+    finally:
+        locked.chmod(0o700)
+
+
 def test_empty_and_blank_files_are_empty(tmp_path):
     assert _run(tmp_path, [])["outcome"] == "empty"
     blank = _run(tmp_path, ["", "   ", "\t"], "blank.jsonl")
@@ -258,6 +295,27 @@ def test_a_very_long_line_is_skipped_not_read_into_memory(tmp_path):
                      + json.dumps(assistant("SYNTH-after")).encode() + b"\n")
     result = rs.run_steps(str(path))
     assert (result["outcome"], result["lines_skipped"], [s["text"] for s in result["steps"]]) == ("partial", 1, ["SYNTH-after"])
+
+
+def test_redaction_is_bounded_in_time_on_repeated_secret_prefixes(tmp_path):
+    """Every field is redacted whole before the cap, so one slow pattern stalls the claim path. Each line is one
+    1 MB field made of a bank sample's opening repeated (no closing part), the shape that makes a backtracking
+    pattern retry at every start: run_steps must finish every file well inside the limit."""
+    import run_steps_helpers as helpers
+    fillers = ["eyJ", "eyJa", "eyJ" + "a" * 11 + ".", " eyJ" + "a" * 11 + "."]
+    for _label, text, _body in helpers.samples():
+        fillers += [text[: max(1, len(text) // 2)], text[:-1]]
+    for index, filler in enumerate(fillers):
+        field = filler * (1024 * 1024 // len(filler))
+        dump_lines(tmp_path / ("slow-%d.jsonl" % index), [assistant([{"type": "text", "text": field}])])
+    code = ("import sys, glob; sys.path[:0] = [%r, %r]; import run_steps\n"
+            "for p in sorted(glob.glob(%r)): print(run_steps.run_steps(p)['outcome'])"
+            % (str(ROOT), str(ROOT / "mesh"), str(tmp_path / "slow-*.jsonl")))
+    try:
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        pytest.fail("redaction did not finish %d 1 MB fields within 120 s" % len(fillers))
+    assert done.stdout.split() == ["ok"] * len(fillers), done.stderr[-2000:]
 
 
 @pytest.mark.parametrize("bad", [None, 5, b"x\x00y", "", "bad\x00path"])

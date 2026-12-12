@@ -52,6 +52,15 @@ EXPECTED_SECRETS_CHECK = [
     (r"\b\d{8,10}:AA[0-9A-Za-z_-]{32,}", "Telegram bot token", "CRITICAL"),
 ]
 
+# The bank holds these two detection patterns in their linear-time form (UNI-2800 review). Each covers every match
+# of the original and only redacts a token that contains one; tests/test_secret_bank.py checks both on a corpus.
+LINEAR_FORMS = {
+    r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}":
+        r"(?<![A-Za-z0-9_\-])(?=[A-Za-z0-9_\-]*?eyJ[A-Za-z0-9_\-]{10})(?=([A-Za-z0-9_\-]+))\1\.(?=([A-Za-z0-9_\-]{10,}))\2\.[A-Za-z0-9_\-]{10,}",
+    r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}":
+        r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*?eyJ[A-Za-z0-9_-]{10})(?=([A-Za-z0-9_-]+))\1\.eyJ(?=([A-Za-z0-9_-]{10,}))\2\.[A-Za-z0-9_-]{20,}",
+}
+
 KEY_BLOCK = r"(?s)-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\Z)"
 CONNECTION_URI = r"(?i)\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@\x27\x22<>]{1,128}:[^\s@\x27\x22<>/]{1,256}@[^\s\x27\x22<>]{1,256}"
 ADDITIONS = [(KEY_BLOCK, "PRIVATE_KEY_BLOCK"), (CONNECTION_URI, "CONNECTION_URI")]
@@ -79,4 +88,4 @@ def expected_bank():
         if entry[0] not in seen:
             seen.add(entry[0])
             bank.append((entry[0], NEW_TAGS[entry[0]]))
-    return bank
+    return [(LINEAR_FORMS.get(p, p), t) for p, t in bank]

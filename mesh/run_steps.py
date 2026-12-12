@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -218,10 +219,20 @@ def _read(run, path):
     """Stream the file into `run`. Returns None, or the outcome that stops the read (no_transcript, unreadable)."""
     if not isinstance(path, (str, bytes, os.PathLike)):
         return "unreadable"
-    if not os.path.exists(path):
-        return "no_transcript"
     try:
-        with open(path, "rb") as handle:
+        # Non-blocking open, then fstat the handle itself: a FIFO or a device (/dev/zero) would block or never end,
+        # so only a regular file is read. Only "no such file" is no_transcript; a path that exists but cannot be
+        # reached (permissions, a symlink loop) is unreadable, never reported as absent.
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    except FileNotFoundError:
+        return "no_transcript"
+    except (OSError, ValueError, TypeError):
+        return "unreadable"
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            return "unreadable"
+        with os.fdopen(fd, "rb") as handle:
             for raw in _lines(handle):
                 _process(run, raw)
     except OSError:

@@ -62,11 +62,45 @@ def test_redaction_bank_order_membership_and_tags():
     assert got == _tuples(expected.expected_bank())
     patterns = [p for p, _ in got]
     union = {e[0] for e in expected.EXPECTED_SCANNER + expected.EXPECTED_TRANSCRIPT + expected.EXPECTED_SECRETS_CHECK}
-    assert set(patterns) == union | {p for p, _ in expected.ADDITIONS}
+    assert set(patterns) == {expected.LINEAR_FORMS.get(p, p) for p in union} | {p for p, _ in expected.ADDITIONS}
     assert len(patterns) == len(set(patterns)), "a pattern appears twice"
     tags = [t for _, t in got]
     assert len(tags) == len(set(tags)) == len(bank.REQUIRED_TAGS) == 29
     assert tuple(tags) == tuple(bank.REQUIRED_TAGS)
+
+
+def _jwt_corpus():
+    """Fixed-seed short strings from the characters that decide a JWT match, with `eyJ` runs planted in half."""
+    import random
+    rng = random.Random(2800)
+    pieces = ["eyJ", ".", "-", "_", " ", "=", "x", "J"] + ["a" * n for n in (1, 7, 9, 10, 11, 19, 20, 21)]
+    rows = []
+    noise = lambda: "".join(rng.choice(pieces) for _ in range(rng.randint(0, 4)))  # noqa: E731
+    for _ in range(20000):
+        rows.append("".join(rng.choice(pieces) for _ in range(rng.randint(0, 24))))
+        lengths = [rng.randint(7, 22) for _ in range(3)]
+        rows.append(noise() + "eyJ" + "a" * lengths[0] + rng.choice("..- ") + rng.choice(["", "eyJ"]) + "a" * lengths[1]
+                    + rng.choice("..- ") + "a" * lengths[2] + noise())
+    for tag in ("JWT", "JWT_SERVICE_ROLE"):
+        sample, _secret = sample_for(tag)
+        rows += [sample, "x" + sample, "Bearer_" + sample, "=" + sample + ".tail", sample + sample]
+    return rows
+
+
+@pytest.mark.parametrize("original", sorted(expected.LINEAR_FORMS))
+def test_each_linear_form_covers_every_match_of_its_original_and_nothing_else(original):
+    linear = re.compile(expected.LINEAR_FORMS[original])
+    plain = re.compile(original)
+    assert linear.pattern in [p for p, _ in bank.REDACTION_BANK]
+    hits = 0
+    for text in _jwt_corpus():
+        spans = [m.span() for m in linear.finditer(text)]
+        for match in plain.finditer(text):
+            hits += 1
+            assert any(a <= match.start() and match.end() <= b for a, b in spans), (text, match.group())
+        for a, b in spans:
+            assert plain.search(text[a:b]), "redacts a token that holds no original match: %r" % text[a:b]
+    assert hits > 500  # the corpus really exercises the pattern
 
 
 def test_bank_complete_is_true_for_the_shipped_bank():
