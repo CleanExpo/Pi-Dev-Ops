@@ -29,7 +29,9 @@ HELD_PATH = "/api/mesh/run/held"
 CODES = ("stale_index_lock", "git_metadata_missing", "files_missing", "work_not_kept",
          "folder_not_removed", "outcome_unknown", "journal_unreadable", "settle_lock_held",
          "run_not_proven_dead", "server_refused_release", "reconcile_failed", "repo_hands_off")
-_WIP = (("index.lock", "stale_index_lock"), ("metadata missing", "git_metadata_missing"),
+# A git lock is decided by git_lock.named_in alone (RA-9095): a second "index.lock"
+# substring rule here let either rule be deleted with every test still green.
+_WIP = (("metadata missing", "git_metadata_missing"),
         ("not a git repository", "git_metadata_missing"), ("gitfile", "git_metadata_missing"),
         ("files missing", "files_missing"))
 _HELD = (("hands-off", "repo_hands_off"), ("worktree remove failed", "folder_not_removed"), ("ending began", "outcome_unknown"),

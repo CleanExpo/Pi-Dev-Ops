@@ -46,6 +46,18 @@ def test_a_lock_already_gone_says_so(tmp_path):
     assert "gone now" in gl.describe(stderr)
 
 
+def test_any_lock_git_names_is_the_lock_code_not_only_index_lock(tmp_path):
+    """Codex round 2: every fixture used index.lock, so deleting the shared rule left the
+    old substring rule passing them. HEAD.lock is caught by named_in alone."""
+    repo = tmp_path / "h"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".git" / "HEAD.lock").write_text("")
+    done = subprocess.run(["git", "-C", str(repo), "symbolic-ref", "HEAD", "refs/heads/x"],
+                          capture_output=True, text=True)
+    assert done.returncode != 0 and Path(gl.named_in(done.stderr)).name == "HEAD.lock", done.stderr
+    assert alert.code_for({"wip_error": "stage failed: " + gl.clip(done.stderr)}) == "stale_index_lock"
+
+
 def test_the_builder_alert_uses_the_same_rule(tmp_path):
     _, stderr = _locked_repo(tmp_path)
     assert alert.code_for({"wip_error": stderr}) == "stale_index_lock"
