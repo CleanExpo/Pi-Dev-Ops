@@ -187,17 +187,19 @@ def _classify(run, obj):
 
 
 def _process(run, raw):
-    if raw is not None and raw.startswith(_BOM):
+    if raw is None:  # an over-long line, discarded unread by _lines: counted, never parsed
+        run.counts["total"] += 1
+        run.counts["skipped"] += 1
+        return
+    if raw.startswith(_BOM):
         raw = raw[len(_BOM):]
-    if raw is not None and not raw.strip():
+    if not raw.strip():
         return
     run.counts["total"] += 1
-    category = "skipped"
-    if raw is not None:
-        try:
-            category = _classify(run, json.loads(raw.decode("utf-8")))
-        except Exception:  # noqa: BLE001 - undecodable, not JSON, too deep, or a shape we mishandled: count it
-            category = "skipped"
+    try:
+        category = _classify(run, json.loads(raw.decode("utf-8")))
+    except Exception:  # noqa: BLE001 - undecodable, not JSON, too deep, or a shape we mishandled: count it
+        category = "skipped"
     run.counts[category] += 1
 
 
