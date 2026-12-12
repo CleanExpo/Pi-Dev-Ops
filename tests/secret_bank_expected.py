@@ -52,17 +52,17 @@ EXPECTED_SECRETS_CHECK = [
     (r"\b\d{8,10}:AA[0-9A-Za-z_-]{32,}", "Telegram bot token", "CRITICAL"),
 ]
 
-# The bank holds these two detection patterns in their linear-time form (UNI-2800 review). Each covers every match
-# of the original and only redacts a token that contains one; tests/test_secret_bank.py checks both on a corpus.
+# The bank holds these two detection patterns in their whole-token form (UNI-2800 review). Each covers every match
+# of the original and redacts whole tokens that hold a JWT start; tests/test_secret_bank.py checks both on a corpus.
 LINEAR_FORMS = {
     r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}":
-        r"(?<![A-Za-z0-9_\-])(?=[A-Za-z0-9_\-]*?eyJ[A-Za-z0-9_\-]{10})(?=([A-Za-z0-9_\-]+))\1\.(?=([A-Za-z0-9_\-]{10,}))\2\.[A-Za-z0-9_\-]{10,}",
+        r"(?<![A-Za-z0-9_\-.])(?=[A-Za-z0-9_\-.]*?eyJ[A-Za-z0-9_\-]{10})(?=([A-Za-z0-9_\-.]+))\1",
     r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}":
-        r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*?eyJ[A-Za-z0-9_-]{10})(?=([A-Za-z0-9_-]+))\1\.eyJ(?=([A-Za-z0-9_-]{10,}))\2\.[A-Za-z0-9_-]{20,}",
+        r"(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?\.eyJ[A-Za-z0-9_-]{10})(?=([A-Za-z0-9_.-]+))\1",
 }
 
 KEY_BLOCK = r"(?si)-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY((?: [A-Z0-9]+)*)-----.*?(?:\n[ \t]*-----END \1PRIVATE KEY\2-----[^\n]*|\Z)"
-CONNECTION_URI = r"(?i)[a-z][a-z0-9+.-]{0,20}://[^\s/]*@[^\s\x27\x22<>]*"
+CONNECTION_URI = r"(?<!\S)(?=(\S*?://))\1(?=\S*@)\S*"
 ADDITIONS = [(KEY_BLOCK, "PRIVATE_KEY_BLOCK"), (CONNECTION_URI, "CONNECTION_URI")]
 # tag for each secrets_check pattern that is not already in the transcript list
 NEW_TAGS = {

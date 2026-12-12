@@ -88,7 +88,7 @@ def _jwt_corpus():
 
 
 @pytest.mark.parametrize("original", sorted(expected.LINEAR_FORMS))
-def test_each_linear_form_covers_every_match_of_its_original_and_nothing_else(original):
+def test_each_token_form_covers_every_match_of_its_original_and_takes_whole_tokens(original):
     linear = re.compile(expected.LINEAR_FORMS[original])
     plain = re.compile(original)
     assert linear.pattern in [p for p, _ in bank.REDACTION_BANK]
@@ -98,8 +98,9 @@ def test_each_linear_form_covers_every_match_of_its_original_and_nothing_else(or
         for match in plain.finditer(text):
             hits += 1
             assert any(a <= match.start() and match.end() <= b for a, b in spans), (text, match.group())
-        for a, b in spans:
-            assert plain.search(text[a:b]), "redacts a token that holds no original match: %r" % text[a:b]
+        for a, b in spans:  # a whole token: nothing token-like glued on either side, and it holds a JWT start
+            assert (a == 0 or not re.match(r"[A-Za-z0-9_.-]", text[a - 1])) and (b == len(text) or not re.match(r"[A-Za-z0-9_.-]", text[b]))
+            assert "eyJ" in text[a:b], "redacts a token that holds no JWT start: %r" % text[a:b]
     assert hits > 500  # the corpus really exercises the pattern
 
 
@@ -158,7 +159,7 @@ def test_connection_uri_pattern_matches_passwords_and_spares_plain_urls():
     pattern = re.compile(expected.CONNECTION_URI)
     assert pattern.search("dsn=redis://u:FAKEsecret1234@cache.internal:6379/0 next")
     assert pattern.search("HTTPS://user:FAKEpw@host.example/path")
-    assert not pattern.search("https://example.com:8443/path@x")
+    assert not pattern.search("https://example.com:8443/path and a@b")  # no "@" in the URI token itself
     assert not pattern.search("see mailto:someone@example.com for details")
 
 

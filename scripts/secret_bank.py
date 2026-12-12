@@ -83,20 +83,22 @@ SECRETS_CHECK_PATTERNS: list[tuple[str, str, str]] = [
 # -- REDACTION_BANK (UNI-2800 L3): used only by mesh/run_steps.py. A plain literal, in this order. --
 # 1-2 are the additions (UNI-2800, reshaped in review rounds 1-3 so the pattern is the whole credential shape):
 # a PEM block whose label holds PRIVATE KEY, any case, through the rest of the END line of the same label; only a
-# line that starts (after spaces) with that END header closes it, otherwise it runs to the end of the field. Then a
-# URI with userinfo: scheme://<anything but whitespace or '/'>@host, no word boundary (a glued prefix still
-# matches its suffix) and no bound on any secret part. userinfo stops at '/' as RFC 3986 says, which also keeps
-# every scan short: the match is linear in time.
+# line that starts (after spaces) with that END header closes it, otherwise it runs to the end of the field. Then
+# a credential URI is not parsed at all: any whitespace-bounded token holding "://" with an "@" after it is
+# redacted whole, from the token start to the next whitespace. It starts only at a token start, finds the first
+# "://" once (lookahead capture replayed by backreference: an atomic group on Python 3.9) and checks for "@" once,
+# so it is linear in time. Known limit: a raw (not percent-encoded) space inside a password splits the token.
 # 3 onward: each TRANSCRIPT_PATTERNS entry with its own tag, then each SECRETS_CHECK_PATTERNS regex not
 # already present, under a tag written here. SCANNER_PATTERNS adds none: all ten are in the list above.
-# The two JWT entries are the linear-time form of their detection pattern (UNI-2800 review): the plain form
-# retries at every `eyJ` inside one run of token characters, so a long run took minutes per field, and every field
-# is redacted whole before the cap. The linear form starts only at a token boundary, reads the first segment once
-# (a lookahead capture, replayed by backreference, is an atomic group in Python 3.9) and covers every original
-# match: it redacts the whole token, glued prefix included. tests/test_secret_bank.py checks both properties.
+# The two JWT entries are not parsed either (UNI-2800 lead ruling before review round 3): a whitespace-or-symbol
+# bounded token of base64url characters and dots that holds `eyJ` plus 10 base64url characters (for the service
+# role: `.eyJ` plus 10) is redacted whole. This covers every match of the detection pattern, and also an unsigned
+# JWT, a short signature and a two-segment token, which the detection shape misses. It starts only at a token start
+# and finds `eyJ` with one lazy scan, then takes the token with a lookahead capture replayed by backreference (an
+# atomic group in Python 3.9), so it is linear. tests/test_secret_bank.py checks coverage and the token rule.
 REDACTION_BANK: list[tuple[str, str]] = [
     (r"(?si)-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY((?: [A-Z0-9]+)*)-----.*?(?:\n[ \t]*-----END \1PRIVATE KEY\2-----[^\n]*|\Z)", "PRIVATE_KEY_BLOCK"),
-    (r"(?i)[a-z][a-z0-9+.-]{0,20}://[^\s/]*@[^\s\x27\x22<>]*", "CONNECTION_URI"),
+    (r"(?<!\S)(?=(\S*?://))\1(?=\S*@)\S*", "CONNECTION_URI"),
     (r"sk-ant-oat[0-9A-Za-z\-_]{20,}", "ANTHROPIC_OAUTH"),
     (r"sk-ant-api[0-9A-Za-z\-_]{20,}", "ANTHROPIC_API"),
     (r"AIza[0-9A-Za-z\-_]{20,}", "GOOGLE_API"),
@@ -108,7 +110,7 @@ REDACTION_BANK: list[tuple[str, str]] = [
     (r"AKIA[0-9A-Z]{16}", "AWS_KEY"),
     (r"(?:sk|rk|pk)_live_[0-9A-Za-z]{20,}", "STRIPE_LIVE"),
     (r"sk-[a-zA-Z0-9]{48}", "OPENAI_API"),
-    (r"(?<![A-Za-z0-9_\-])(?=[A-Za-z0-9_\-]*?eyJ[A-Za-z0-9_\-]{10})(?=([A-Za-z0-9_\-]+))\1\.(?=([A-Za-z0-9_\-]{10,}))\2\.[A-Za-z0-9_\-]{10,}", "JWT"),
+    (r"(?<![A-Za-z0-9_\-.])(?=[A-Za-z0-9_\-.]*?eyJ[A-Za-z0-9_\-]{10})(?=([A-Za-z0-9_\-.]+))\1", "JWT"),
     (r"-----BEGIN (?:RSA|EC|DSA|OPENSSH) PRIVATE KEY-----", "PRIVATE_KEY"),
     ('(?i)(?:password|passwd|pwd)\\s*[=:]\\s*[\'\\"]?[^\\s\'\\"]{8,}', "PASSWORD_ASSIGN"),
     ('(?i)(?:secret|api_key|apikey|access_token|auth_token)\\s*[=:]\\s*[\'\\"]?[A-Za-z0-9\\-._~+/]{12,}', "SECRET_ASSIGN"),
@@ -120,7 +122,7 @@ REDACTION_BANK: list[tuple[str, str]] = [
     ('(?i)(password|passwd|pwd)\\s*=\\s*[\'\\"][^\'\\"\\n]{8,}[\'\\"]', "PASSWORD_QUOTED"),
     ('(?i)(secret|api_key|apikey|token)\\s*=\\s*[\'\\"][^\'\\"\\n]{8,}[\'\\"]', "SECRET_QUOTED"),
     ('(?i)(?:db|database)_?(?:url|uri|connection)\\s*=\\s*[\'\\"]postgresql://[^\'\\"]+[\'\\"]', "DB_CONNECTION_STRING"),
-    (r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*?eyJ[A-Za-z0-9_-]{10})(?=([A-Za-z0-9_-]+))\1\.eyJ(?=([A-Za-z0-9_-]{10,}))\2\.[A-Za-z0-9_-]{20,}", "JWT_SERVICE_ROLE"),
+    (r"(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?\.eyJ[A-Za-z0-9_-]{10})(?=([A-Za-z0-9_.-]+))\1", "JWT_SERVICE_ROLE"),
     (r"\b(sk|rk)_live_[0-9A-Za-z]{16,}", "STRIPE_LIVE_KEY"),
     (r"\b(sk|rk)_test_[0-9A-Za-z]{16,}", "STRIPE_TEST_KEY"),
     (r"\b\d{8,10}:AA[0-9A-Za-z_-]{32,}", "TELEGRAM_BOT_TOKEN"),

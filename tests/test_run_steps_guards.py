@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -212,7 +213,7 @@ def test_only_an_end_line_of_its_own_type_closes_a_private_key_block(tmp_path, f
     assert "SYNTHKEYTAIL" not in stored and "SYNTHafter" in stored
 
 
-SHAPES = {  # pre-round-3 probes: each leaked through the round-2 patterns
+SHAPES = {  # pre-round-3 probes: each leaked through the round-2 patterns (JWT ones through every round)
     "uri-empty-user": "redis://:SYNTHPWMARK@host:6379/0",
     "uri-glued-underscore": "x_postgres://u:SYNTHPWMARK@h/db",
     "uri-glued-digit": "9postgres://u:SYNTHPWMARK@h/db",
@@ -220,6 +221,11 @@ SHAPES = {  # pre-round-3 probes: each leaked through the round-2 patterns
     "uri-dquote-in-password": 'postgres://u:SYNTHPW"SYNTHPWMARK@h/db',
     "uri-angle-in-password": "postgres://u:SYNTHPW<SYNTHPWMARK@h/db",
     "uri-token-as-user": "https://SYNTHPWMARK@git.example/repo",
+    "jwt-unsigned": "eyJhbGciOiJub25lIn0.eyJTWU5USFBXTUFSSyI6MX0.",  # base64url of {"SYNTHPWMARK":1}
+    "jwt-short-signature": "eyJhbGciOiJIUzI1NiJ9.eyJTWU5USFBXTUFSSyI6MX0.abc",
+    "jwt-two-segments": "eyJhbGciOiJIUzI1NiJ9.eyJTWU5USFBXTUFSSyI6MX0",
+    "uri-slash-in-password": "postgres://u:pa/SYNTHPWMARK@h/db",
+    "uri-glued-quote": 'cmd="postgres://u:pa/x\'SYNTHPWMARK@h/db"',
     "key-tail-on-end-line": "-----BEGIN RSA PRIVATE KEY-----\nSYNTHbody\n-----END RSA PRIVATE KEY-----SYNTHPWMARK",
     "key-lowercase-label": "-----BEGIN rsa PRIVATE KEY-----\nSYNTHPWMARK\n-----END rsa PRIVATE KEY-----",
     "key-pgp-block": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nSYNTHPWMARK\n-----END PGP PRIVATE KEY BLOCK-----",
@@ -227,6 +233,17 @@ SHAPES = {  # pre-round-3 probes: each leaked through the round-2 patterns
 
 
 @pytest.mark.parametrize("shape", sorted(SHAPES))
-def test_every_credential_shape_of_the_two_additions_is_redacted(tmp_path, shape):
+def test_every_probed_credential_shape_is_redacted(tmp_path, shape):
     stored = _text_of(tmp_path, "lead " + SHAPES[shape] + "\nSYNTHnextline", shape + ".jsonl")
-    assert "SYNTHPWMARK" not in stored and "SYNTHnextline" in stored
+    assert "SYNTHPWMARK" not in stored and "eyJTWU5USFBXTUFSSyI6MX0" not in stored and "SYNTHnextline" in stored
+
+
+@pytest.mark.parametrize("hostile", ["a://" * (5 * 1024 * 1024 // 4), "a://" * (5 * 1024 * 1024 // 4) + "@x",
+                                     ("x://u:" + "p/" * 200 + " ") * (5 * 1024 * 1024 // 407)], ids=["no-at", "at-end", "slashes"])
+def test_the_uri_token_redaction_is_linear_on_5mb(hostile):
+    """Lead ruling before round 3: the URI entry redacts the whole whitespace-bounded token, so it must start only
+    at a token start and decide "://" and "@" once per token, never once per "://" inside it."""
+    pattern = next(re.compile(p) for p, tag in bank.REDACTION_BANK if tag == "CONNECTION_URI")
+    started = time.time()
+    pattern.sub("[X]", hostile)
+    assert time.time() - started < 20
