@@ -73,28 +73,41 @@ def test_autonomy_constants_match_contract():
 
 
 # ── Block C — orphan recovery transitions to Blocked + reason label ---------
+_LOST = "pi-dev:blocked-reason:session-lost"
+
+
+def _linear_with(fake_gql, ticket, moves, labels=True, ok=True):
+    """RA-8753: recovery resolves the state and label ids, reads the ticket again,
+    then makes ONE MoveOrphan write (status, reason label added), recorded in `moves`."""
+    def gql(api_key, query, variables=None):
+        if "OrphanIssueState" in query:
+            return {"issue": ticket}
+        if "TeamStates" in query:
+            return {"team": {"states": {"nodes": [
+                {"id": s, "name": s} for s in ("Pi-Dev: Blocked", "Todo")]}}}
+        if labels and "TeamLabels" in query:
+            return {"team": {"labels": {"nodes": [{"id": _LOST, "name": _LOST}]}}}
+        if "MoveOrphan" in query:
+            moves.append((variables["id"], variables["input"]))
+            return {"issueUpdate": {"success": ok}}
+        return fake_gql(api_key, query, variables)
+    return gql
+
+
 def test_orphan_recovery_transitions_to_blocked_with_reason_label():
     """Orphan (session-lost) → Pi-Dev: Blocked + pi-dev:blocked-reason:session-lost."""
     orphan_issue = {
         "id": "iss-1",
         "identifier": "RA-999",
-        "title": "dead session",
+        "title": "dead session", "state": {"name": "Pi-Dev: In Progress", "type": "started"},
         "comments": {"nodes": [
             {"body": "🤖 **Pi-CEO autonomous session started**\n\n- Session ID: `deadbeefdead`\n"},
         ]},
     }
 
     # Fake: no live sessions, one project, one orphan.
-    transitions: list[tuple[str, str, str]]   = []  # (issue_id, state, team_id)
-    labels_added: list[tuple[str, str, str]]  = []  # (issue_id, team_id, label)
-    comments: list[tuple[str, str]]           = []
-
-    def fake_transition(api_key, issue_id, state, team_id=autonomy._TEAM_ID):
-        transitions.append((issue_id, state, team_id))
-
-    def fake_add_label(api_key, issue_id, team_id, label):
-        labels_added.append((issue_id, team_id, label))
-        return True
+    moves: list[tuple[str, dict]] = []  # (issue_id, issueUpdate input)
+    comments: list[tuple[str, str]]     = []
 
     def fake_comment(api_key, issue_id, body):
         comments.append((issue_id, body))
@@ -109,15 +122,14 @@ def test_orphan_recovery_transitions_to_blocked_with_reason_label():
     projects = [{"project_id": "p1", "team_id": autonomy._RA_TEAM_ID, "repo_url": "x", "name": "P1"}]
 
     with patch.object(autonomy, "_load_portfolio_projects", return_value=projects), \
-         patch.object(autonomy, "_gql", side_effect=fake_gql), \
-         patch.object(autonomy, "transition_issue", side_effect=fake_transition), \
-         patch.object(autonomy, "add_label_to_issue", side_effect=fake_add_label), \
+         patch.object(autonomy, "_gql", side_effect=_linear_with(fake_gql, orphan_issue, moves)), \
          patch.object(autonomy, "comment_on_issue", side_effect=fake_comment), \
          patch("app.server.sessions._sessions", {}, create=True):
         asyncio.run(autonomy._orphan_recovery("k"))
 
-    assert transitions  == [("iss-1", "Pi-Dev: Blocked", autonomy._RA_TEAM_ID)]
-    assert labels_added == [("iss-1", autonomy._RA_TEAM_ID, "pi-dev:blocked-reason:session-lost")]
+    # Review round 2 (P1): never `labelIds`, which replaces the whole set and drops
+    # every label past the first page; the reason label is only ever added.
+    assert moves == [("iss-1", {"stateId": "Pi-Dev: Blocked", "addedLabelIds": [_LOST]})]
     assert len(comments) == 1
     _, body = comments[0]
     assert "session-lost" in body or "session lost" in body.lower()
@@ -125,21 +137,21 @@ def test_orphan_recovery_transitions_to_blocked_with_reason_label():
 
 
 def test_orphan_recovery_skips_live_sessions():
-    """A ticket whose session_id IS live must not be transitioned."""
+    """A ticket whose session_id IS live must not be read again or written."""
     live_issue = {
         "id": "iss-ok",
         "identifier": "RA-OK",
-        "title": "still running",
+        "title": "still running", "state": {"name": "Pi-Dev: In Progress", "type": "started"},
         "comments": {"nodes": [
-            {"body": "- Session ID: `abcdef123456`\n"},
+            {"body": "🤖 **Pi-CEO autonomous session started**\n\n- Session ID: `abcdef123456`\n",
+             "createdAt": "2026-11-30T14:09:44.280Z"},
         ]},
     }
 
-    calls: list[tuple[str, ...]] = []
-    def fake_transition(*args, **kwargs):
-        calls.append(("transition", *args))
+    queries: list[str] = []
 
     def fake_gql(api_key, query, variables=None):
+        queries.append(query)
         return {"project": {"issues": {"nodes": [live_issue]}}}
 
     # RA-1973 — orphan recovery now picks per-team state. Use the RA team UUID
@@ -150,40 +162,59 @@ def test_orphan_recovery_skips_live_sessions():
 
     with patch.object(autonomy, "_load_portfolio_projects", return_value=projects), \
          patch.object(autonomy, "_gql", side_effect=fake_gql), \
-         patch.object(autonomy, "transition_issue", side_effect=fake_transition), \
          patch("app.server.sessions._sessions", live, create=True):
         asyncio.run(autonomy._orphan_recovery("k"))
 
-    assert calls == [], "live session must not be reverted"
+    touched = [q for q in queries if any(
+        k in q for k in ("OrphanIssueState", "TeamStates", "TeamLabels", "MoveOrphan"))]
+    assert touched == [], "live session must not be read again or reverted"
 
 
 def test_orphan_recovery_label_failure_does_not_block_transition():
     """Label create failure is logged but the status transition still happens."""
     orphan = {
         "id": "iss-2", "identifier": "RA-888", "title": "x",
-        "comments": {"nodes": [{"body": "Session ID: `ffffeeee0000`"}]},
+        "state": {"name": "Pi-Dev: In Progress", "type": "started"},
+        "comments": {"nodes": [{"body": "🤖 **Pi-CEO autonomous session started**\n\n"
+                                          "- Session ID: `ffffeeee0000`\n"}]},
     }
-    transitions: list[str] = []
-    def fake_transition(api_key, issue_id, state, team_id=autonomy._TEAM_ID):
-        transitions.append(state)
-    def fake_add_label(*a, **k):
-        return False    # label create/attach failed
+    moves: list[tuple] = []
     def fake_comment(*a, **k):
         pass
     def fake_gql(api_key, query, variables=None):
-        return {"project": {"issues": {"nodes": [orphan]}}}
+        return {"project": {"issues": {"nodes": [orphan]}}}  # label create returns no id
 
     with patch.object(autonomy, "_load_portfolio_projects",
                       return_value=[{"project_id":"p","team_id":autonomy._RA_TEAM_ID,"repo_url":"x","name":"n"}]), \
-         patch.object(autonomy, "_gql", side_effect=fake_gql), \
-         patch.object(autonomy, "transition_issue", side_effect=fake_transition), \
-         patch.object(autonomy, "add_label_to_issue", side_effect=fake_add_label), \
+         patch.object(autonomy, "_gql",
+                      side_effect=_linear_with(fake_gql, orphan, moves, labels=False)), \
          patch.object(autonomy, "comment_on_issue", side_effect=fake_comment), \
          patch("app.server.sessions._sessions", {}, create=True):
         asyncio.run(autonomy._orphan_recovery("k"))
 
-    assert transitions == ["Pi-Dev: Blocked"], \
+    assert moves == [("iss-2", {"stateId": "Pi-Dev: Blocked"})], \
         "transition must happen even if label attach fails"
+
+
+def test_orphan_recovery_rejected_move_is_not_reported_as_recovered():
+    """issueUpdate answering success=false writes no comment and no success event."""
+    orphan = {"id": "iss-4", "identifier": "RA-666", "title": "x",
+              "state": {"name": "Pi-Dev: In Progress", "type": "started"},
+              "comments": {"nodes": [{"body": "🤖 **Pi-CEO autonomous session started**\n\n"
+                                              "- Session ID: `bbbbcccc0000`\n"}]}}
+    comments, events = [], []
+    with patch.object(autonomy, "_load_portfolio_projects",
+                      return_value=[{"project_id": "p", "team_id": autonomy._RA_TEAM_ID,
+                                     "repo_url": "x", "name": "n"}]), \
+         patch.object(autonomy, "_gql", side_effect=_linear_with(
+             lambda *a: {"project": {"issues": {"nodes": [orphan]}}}, orphan, [], ok=False)), \
+         patch.object(autonomy, "comment_on_issue", side_effect=lambda *a: comments.append(a)), \
+         patch.object(autonomy, "_log_event", side_effect=events.append), \
+         patch("app.server.sessions._sessions", {}, create=True):
+        asyncio.run(autonomy._orphan_recovery("k"))
+    actions = [e.get("action") for e in events]
+    assert comments == [] and "orphan_recovered" not in actions
+    assert "orphan_recovery_error" in actions
 
 
 def test_orphan_recovery_label_failure_records_reason_and_cause():
@@ -191,7 +222,9 @@ def test_orphan_recovery_label_failure_records_reason_and_cause():
     ticket and in the autonomy log — not only "see server log"."""
     orphan = {
         "id": "iss-3", "identifier": "RA-777", "title": "x",
-        "comments": {"nodes": [{"body": "Session ID: `aaaabbbb0000`"}]},
+        "state": {"name": "Pi-Dev: In Progress", "type": "started"},
+        "comments": {"nodes": [{"body": "🤖 **Pi-CEO autonomous session started**\n\n"
+                                          "- Session ID: `aaaabbbb0000`\n"}]},
     }
     comments: list[str] = []
     events: list[dict] = []
@@ -206,8 +239,7 @@ def test_orphan_recovery_label_failure_records_reason_and_cause():
     with patch.object(autonomy, "_load_portfolio_projects",
                       return_value=[{"project_id": "p", "team_id": autonomy._RA_TEAM_ID,
                                      "repo_url": "x", "name": "n"}]), \
-         patch.object(autonomy, "_gql", side_effect=fake_gql), \
-         patch.object(autonomy, "transition_issue", lambda *a, **k: None), \
+         patch.object(autonomy, "_gql", side_effect=_linear_with(fake_gql, orphan, [], False)), \
          patch.object(autonomy, "comment_on_issue",
                       side_effect=lambda k, iid, body: comments.append(body)), \
          patch.object(autonomy, "_log_event", side_effect=events.append), \

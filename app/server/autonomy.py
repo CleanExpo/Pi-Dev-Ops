@@ -21,8 +21,9 @@ Per ticket:
   5. On failure, park → team Blocked state + label, release claim (never Ready)
 
 Startup recovery:
-  6. Any ticket left In Progress by a prior process instance with no live
-     session → transition to Pi-Dev: Blocked + label
+  6. Any ticket left Pi-Dev: In Progress by a prior process instance with no
+     live session, no newer takeover or human comment, and still in that
+     status on a fresh read (RA-8753) → transition to Pi-Dev: Blocked + label
      pi-dev:blocked-reason:session-lost + comment explaining.
 
 All actions logged to .harness/autonomy.jsonl.
@@ -42,15 +43,19 @@ from app.server import config_loader, session_lease
 from .autonomy_evidence import calc_effective_autonomy as _calc_effective_autonomy, generation_blocked
 from app.server.autonomy_eligibility import (
     AUTONOMY_LABEL as _AUTONOMY_LABEL,
+    CLAIM_STATUS_NAME,
     MACHINE_SHIP_LABEL as _MACHINE_SHIP_LABEL,
     READY_STATUS_NAME as _READY_STATUS_NAME,
 )
 from app.server import autonomy_queue as _aq
 from app.server.autonomy_portfolio import portfolio_issues as _portfolio_issues
-from .autonomy_orphan_queries import _IN_PROGRESS_QUERY, _RECOVERY_TARGET_QUERY
+from .autonomy_orphan_queries import (
+    _IN_PROGRESS_QUERY, _MOVE_ORPHAN_MUTATION, _RECOVERY_TARGET_QUERY,
+)
+from .autonomy_orphan_guard import fresh_if_owner_gone, listed_owner_gone
 from .autonomy_orphan_support import (
-    issue_pages, needs_recovery_success, orphan_completion, recovery_comment_present,
-    record_recovery_attempt, record_recovery_success, transition_orphan_issue,
+    issue_pages, needs_recovery_success, orphan_comment_body, orphan_completion,
+    recovery_comment_present, record_recovery_attempt, record_recovery_success, target_state_id,
 )
 from .autonomy_linear_rate import (
     LinearRateLimitError,
@@ -630,7 +635,11 @@ def _attach_orphan_label(api_key: str, iid: str, ident: str, team_id: str) -> tu
     """Attach the session-lost reason; on failure say why, in the log and the event file."""
     if add_label_to_issue(api_key, iid, team_id, _BLOCKED_REASON_SESSION_LOST):
         return True, ""
-    error = (_LABEL_ERRORS.pop(iid, "") or "no error detail returned")[:300]
+    return _label_failed(ident, _LABEL_ERRORS.pop(iid, ""))
+
+
+def _label_failed(ident: str, error: str) -> tuple[bool, str]:
+    error = (error or "no error detail returned")[:300]
     log.warning("orphan-recovery: reason label not attached to %s: %s", ident, error)
     _log_event({"action": "orphan_recovery_label_failed", "ticket": ident,
                 "reason": "session-lost", "label": _BLOCKED_REASON_SESSION_LOST,
@@ -638,61 +647,88 @@ def _attach_orphan_label(api_key: str, iid: str, ident: str, team_id: str) -> tu
     return False, error
 
 
-def _label_line(label_ok: bool, label_error: str) -> str:
-    if label_ok:
-        return f"- Label `{_BLOCKED_REASON_SESSION_LOST}` attached.\n"
-    return (f"- Blocked reason: **session-lost**. The label `{_BLOCKED_REASON_SESSION_LOST}` "
-            f"could NOT be attached ({label_error or 'no error detail returned'}), "
-            "so this comment is the reason record until the label is added.\n")
-
-
 def _comment_on_orphan(api_key: str, iid: str, target_state: str,
                        issue: dict, label_ok: bool, label_error: str = "") -> bool:
-    changed = False
-    if not recovery_comment_present(issue, _gql, api_key, _ORPHAN_COMMENT_MARKER):
-        comment_on_issue(
-            api_key, iid,
-            "🤖 **Pi-CEO orphan recovery — session lost.**\n\n"
-            "The previous Pi-CEO session claimed this ticket but is no "
-            "longer running (likely a Railway restart or process crash "
-            "— in-memory session state did not survive).\n\n"
-            f"- Transitioned to `{target_state}`.\n"
-            f"{_label_line(label_ok, label_error)}\n"
-            "A human (or the next contract-audit pass) should confirm "
-            "state, remove the blocked-reason label, then move back to `Ready for Pi-Dev`.",
-        )
-        changed = True
-    return changed
+    if recovery_comment_present(issue, _gql, api_key, _ORPHAN_COMMENT_MARKER):
+        return False
+    comment_on_issue(api_key, iid, orphan_comment_body(
+        target_state, _BLOCKED_REASON_SESSION_LOST, label_ok, label_error))
+    return True
+
+
+def move_issue(api_key: str, issue_id: str, state_id: str, label_id: str | None) -> None:
+    """One issueUpdate: the status, plus the reason label added, never a label set (RA-8753)."""
+    update = {"stateId": state_id, **({"addedLabelIds": [label_id]} if label_id else {})}
+    data = _gql(api_key, _MOVE_ORPHAN_MUTATION, {"id": issue_id, "input": update})
+    if not ((data or {}).get("issueUpdate") or {}).get("success"):
+        raise RuntimeError("issueUpdate did not report success")
+
+
+def _current_live_ids() -> set[str]:
+    """Sampled at every ownership check, never once per scan (RA-8753 review round 2)."""
+    from .sessions import _sessions  # late import to avoid circular
+    return _live_session_ids(dict(_sessions))
+
+
+def _move_owned_orphan(api_key: str, issue: dict, team_id: str, target: str,
+                       owner_gone) -> tuple[bool, str] | None:
+    """RA-8753: resolve every id, read the ticket again, then make ONE write.
+    Returns (label_ok, label_error), or None when nothing was written."""
+    iid, ident = issue["id"], issue.get("identifier", "?")
+    state_id = target_state_id(_resolve_state_id, _log_event, log, api_key, ident, team_id, target)
+    if state_id is None:
+        return None
+    label_id, label_error = _resolve_or_create_label_detail(
+        api_key, team_id, _BLOCKED_REASON_SESSION_LOST)
+    fresh = fresh_if_owner_gone(_gql, api_key, issue, owner_gone, _log_event)
+    if fresh is None:
+        return None
+    record_recovery_attempt(_log_event, _logged_orphan_recoveries, iid, ident, target)
+    move_issue(api_key, iid, state_id, label_id)
+    return (True, "") if label_id else _label_failed(ident, label_error)
+
+
+def _recover_claimed(api_key: str, issue: dict, team_id: str, target: str) -> int:
+    def owner_gone(ticket: dict) -> bool:
+        return _is_pi_ceo_orphan(ticket, _current_live_ids())
+    if not listed_owner_gone(issue, owner_gone, _log_event):
+        return 0
+    moved = _move_owned_orphan(api_key, issue, team_id, target, owner_gone)
+    if moved is None:
+        return 0
+    iid, ident = issue["id"], issue.get("identifier", "?")
+    _comment_on_orphan(api_key, iid, target, issue, *moved)
+    log.info("orphan-recovery: transitioned %s to %s (session-lost)", ident, target)
+    record_recovery_success(_log_event, _logged_orphan_recoveries, iid, ident,
+                            target, _BLOCKED_REASON_SESSION_LOST, moved[0])
+    return 1
+
+
+def _repair_target(api_key: str, issue: dict, team_id: str, target: str) -> int:
+    """A ticket already in the target status: only finish a recovery already begun."""
+    iid, ident = issue["id"], issue.get("identifier", "?")
+    labelled = _orphan_completion(issue)[0]
+    if not labelled and not recovery_comment_present(issue, _gql, api_key, _ORPHAN_COMMENT_MARKER):
+        return 0
+    label_ok, label_error = (True, "") if labelled else _attach_orphan_label(
+        api_key, iid, ident, team_id)
+    changed = _comment_on_orphan(api_key, iid, target, issue, label_ok, label_error)
+    if ((not labelled and label_ok) or changed
+            or needs_recovery_success(_AUTONOMY_LOG, _logged_orphan_recoveries, iid, ident)):
+        record_recovery_success(_log_event, _logged_orphan_recoveries, iid, ident,
+                                target, _BLOCKED_REASON_SESSION_LOST, label_ok)
+        return 1
+    return 0
 
 
 def _recover_orphan_issue(api_key: str, project: dict, issue: dict) -> int:
     iid, ident, team_id = issue["id"], issue.get("identifier", "?"), project["team_id"]
     target_state = _recovery_state_for(team_id)
     already_target = (issue.get("state") or {}).get("name", "").lower() == target_state.lower()
-    if already_target and all(_orphan_completion(issue)):
-        if needs_recovery_success(_AUTONOMY_LOG, _logged_orphan_recoveries, iid, ident):
-            record_recovery_success(_log_event, _logged_orphan_recoveries, iid, ident,
-                                    target_state, _BLOCKED_REASON_SESSION_LOST, True)
-            return 1
-        return 0
     try:
-        if not already_target:
-            record_recovery_attempt(_log_event, _logged_orphan_recoveries,
-                                    iid, ident, target_state)
-        labelled, _ = _orphan_completion(issue)
-        label_ok, label_error = (True, "") if labelled else _attach_orphan_label(
-            api_key, iid, ident, team_id)
-        if not already_target and not transition_orphan_issue(
-                transition_issue, _log_event, log, api_key, iid, ident, team_id, target_state):
-            return 0
-        changed = _comment_on_orphan(api_key, iid, target_state, issue, label_ok, label_error)
-        if (not already_target or (not labelled and label_ok) or changed
-                or needs_recovery_success(_AUTONOMY_LOG, _logged_orphan_recoveries, iid, ident)):
-            log.info("orphan-recovery: transitioned %s to %s (session-lost)", ident, target_state)
-            record_recovery_success(_log_event, _logged_orphan_recoveries, iid, ident,
-                                    target_state, _BLOCKED_REASON_SESSION_LOST, label_ok)
-            return 1
-        return 0
+        if already_target:
+            return _repair_target(api_key, issue, team_id, target_state)
+        return _recover_claimed(api_key, issue, team_id, target_state)
     except LinearRateLimitError as exc:
         _logged_orphan_recoveries.discard(iid)
         _log_event({"action": "orphan_recovery_error", "ticket": ident,
@@ -718,7 +754,8 @@ def _orphan_recovery_sync(api_key: str) -> None:
         queries = (
             (_RECOVERY_TARGET_QUERY, {"projectId": p["project_id"],
                                       "targetState": _recovery_state_for(p["team_id"])}),
-            (_IN_PROGRESS_QUERY, {"projectId": p["project_id"]}),
+            (_IN_PROGRESS_QUERY, {"projectId": p["project_id"],
+                                  "claimState": CLAIM_STATUS_NAME}),
         )
         for query, variables in queries:
             try:
@@ -729,11 +766,6 @@ def _orphan_recovery_sync(api_key: str) -> None:
                             continue
                         checked += 1
                         if not _is_pi_ceo_orphan(issue, live_ids):
-                            continue
-                        if (query == _RECOVERY_TARGET_QUERY
-                                and not _orphan_completion(issue)[0]
-                                and not recovery_comment_present(
-                                    issue, _gql, api_key, _ORPHAN_COMMENT_MARKER)):
                             continue
                         seen.add(issue["id"])
                         reverted += _recover_orphan_issue(api_key, p, issue)
@@ -1050,14 +1082,14 @@ def _transition_to_in_progress(
         return None
     try:
         transition_issue(config.LINEAR_API_KEY, issue_id,
-                         "Pi-Dev: In Progress", team_id=team_id)
-        return "Pi-Dev: In Progress"
+                         CLAIM_STATUS_NAME, team_id=team_id)
+        return CLAIM_STATUS_NAME
     except RuntimeError as exc:
         if "not found" in str(exc).lower():
-            log.info(
-                "Autonomy: 'Pi-Dev: In Progress' not configured for team %s — "
-                "falling back to 'In Progress' (RA-1298 workspace-setup pending)",
-                team_id,
+            log.warning(
+                "Autonomy: '%s' not configured for team %s — falling back to 'In "
+                "Progress' (RA-1298); startup orphan recovery will NOT cover it (RA-8753)",
+                CLAIM_STATUS_NAME, team_id,
             )
             try:
                 transition_issue(config.LINEAR_API_KEY, issue_id,

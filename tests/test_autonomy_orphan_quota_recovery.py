@@ -6,6 +6,8 @@ import sys
 import pytest
 
 from app.server import autonomy, autonomy_linear_rate
+from app.server.autonomy_eligibility import CLAIM_STATUS_NAME as CLAIM  # RA-8753
+START = {"body": "🤖 **Pi-CEO autonomous session started**\n\n- Session ID: `abc12345abcd`\n", "createdAt": "2026-11-30T14:00:00.000Z"}
 
 
 @pytest.fixture(autouse=True)
@@ -24,9 +26,9 @@ class OrphanScenario:
                         "name": "RA", "repo_url": "https://example.test/repo"}
         self.target = autonomy._recovery_state_for(self.project["team_id"])
         self.issue = {"id": "issue-1", "identifier": "RA-1",
-                      "state": {"name": "In Progress", "type": "started"},
+                      "state": {"name": CLAIM, "type": "started"},
                       "labels": {"nodes": []},
-                      "comments": {"nodes": [{"body": "Session ID: `abc12345abcd`"}]}}
+                      "comments": {"nodes": [dict(START)]}}
 
     def maybe_quota(self, step):
         if step == self.quota_step and not self.failed:
@@ -34,16 +36,23 @@ class OrphanScenario:
             raise autonomy._mark_linear_rate_limited()
 
     def gql(self, _key, query, _variables):
+        if "OrphanIssueState" in query:
+            return {"issue": {"id": self.issue["id"], "state": self.issue["state"]}}
         if "RecoveryTargetPiCeoIssues" in query:
             nodes = [self.issue] if self.issue["state"]["name"] == self.target else []
         else:
-            nodes = [self.issue] if self.issue["state"]["name"] == "In Progress" else []
+            nodes = [self.issue] if self.issue["state"]["name"] == CLAIM else []
         return {"project": {"issues": {"nodes": nodes}}}
 
-    def transition(self, _key, _iid, state, team_id):
-        self.calls.append("transition")
-        self.maybe_quota("transition")
+    def move(self, _key, _iid, state, label_id):  # RA-8753: status + label added, one write
+        self.calls.append("move")
+        self.maybe_quota("move")
         self.issue["state"] = {"name": state, "type": "unstarted"}
+        self.issue["labels"]["nodes"].append({"name": label_id})
+
+    def label_ids(self, _key, _team, name):  # ids resolve to names here
+        self.maybe_quota("label lookup")
+        return name, ""
 
     def label(self, _key, _iid, _team, name):
         self.calls.append("label")
@@ -62,13 +71,15 @@ class OrphanScenario:
         monkeypatch.setitem(sys.modules, "app.server.sessions", fake_mod)
         monkeypatch.setattr(autonomy, "_load_portfolio_projects", lambda: [self.project])
         monkeypatch.setattr(autonomy, "_gql", self.gql)
-        monkeypatch.setattr(autonomy, "transition_issue", self.transition)
+        monkeypatch.setattr(autonomy, "_resolve_state_id", lambda _k, s, team_id=None: s)
+        monkeypatch.setattr(autonomy, "_resolve_or_create_label_detail", self.label_ids)
+        monkeypatch.setattr(autonomy, "move_issue", self.move)
         monkeypatch.setattr(autonomy, "add_label_to_issue", self.label)
         monkeypatch.setattr(autonomy, "comment_on_issue", self.comment)
         monkeypatch.setattr(autonomy, "_log_event", self.events.append)
 
 
-@pytest.mark.parametrize("quota_step", ["transition", "label", "comment"])
+@pytest.mark.parametrize("quota_step", ["label lookup", "move", "comment"])
 def test_orphan_recovery_completes_after_quota_at_each_mutation(monkeypatch, quota_step):
     scenario = OrphanScenario(quota_step)
     scenario.install(monkeypatch)
@@ -104,19 +115,21 @@ def test_label_lookup_propagates_quota(monkeypatch):
 def test_retry_finds_recovery_comment_after_first_five(monkeypatch):
     scenario = OrphanScenario("comment")
     scenario.issue["comments"]["nodes"].extend(
-        {"body": f"earlier comment {i}"} for i in range(4))
+        {"body": f"earlier comment {i}", "createdAt": f"2026-11-30T13:0{i}:00.000Z"} for i in range(4))
     scenario.install(monkeypatch)
     page_requests = []
 
     def gql(_key, query, variables):
         comments = scenario.issue["comments"]["nodes"]
+        if "OrphanIssueState" in query:
+            return scenario.gql(_key, query, variables)
         if "OrphanCommentPage" in query:
             page_requests.append(variables["after"])
             return {"issue": {"comments": {"nodes": comments[5:],
                     "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
         target = "RecoveryTargetPiCeoIssues" in query
         visible = scenario.issue["state"]["name"] == (
-            scenario.target if target else "In Progress")
+            scenario.target if target else CLAIM)
         item = {**scenario.issue, "comments": {"nodes": comments[:5],
                 "pageInfo": {"hasNextPage": len(comments) > 5,
                              "endCursor": "comment-5"}}}
@@ -161,24 +174,6 @@ def test_target_scan_reads_session_marker_on_later_comment_page(monkeypatch):
     assert [event["action"] for event in scenario.events] == ["orphan_recovered"]
     assert sum(autonomy._ORPHAN_COMMENT_MARKER in node["body"]
                for node in scenario.issue["comments"]["nodes"]) == 1
-
-
-def test_started_scan_checks_live_session_beyond_first_comment_page():
-    issue = {"id": "issue-1", "comments": {"nodes": [
-        {"body": "Session ID: `abc12345abcd`"}],
-        "pageInfo": {"hasNextPage": True, "endCursor": "comment-5"}}}
-
-    def gql(_key, query, variables):
-        if "OrphanCommentPage" in query:
-            assert variables["after"] == "comment-5"
-            return {"issue": {"comments": {"nodes": [
-                {"body": "Session ID: `fedcba987654`"}],
-                "pageInfo": {"hasNextPage": False}}}}
-        return {"project": {"issues": {"nodes": [issue]}}}
-
-    pages = list(autonomy.issue_pages(gql, "test-key", autonomy._IN_PROGRESS_QUERY,
-                                      {"projectId": "p1"}, paginate=False))
-    assert not autonomy._is_pi_ceo_orphan(pages[0][0], {"fedcba987654"})
 
 
 def test_target_scan_finds_partial_ticket_on_second_page(monkeypatch):
@@ -248,13 +243,13 @@ def test_ambiguous_comment_success_reconciles_after_restart(monkeypatch, tmp_pat
     monkeypatch.setattr(autonomy_linear_rate, "_rate_limited_until", 0.0)
     autonomy._orphan_recovery_sync("test-key")
     assert [e["action"] for e in scenario.events].count("orphan_recovered") == 1
-    assert scenario.calls == ["label", "transition", "comment"]
+    assert scenario.calls == ["move", "comment"]
     monkeypatch.setattr(autonomy, "_logged_orphan_recoveries", set())
     autonomy._orphan_recovery_sync("test-key")
     persisted = [json.loads(line) for line in autonomy._AUTONOMY_LOG.read_text().splitlines()]
     assert [e["action"] for e in persisted] == [
         "orphan_recovery_attempt", "orphan_recovery_error", "orphan_recovered"]
-    assert scenario.calls == ["label", "transition", "comment"]
+    assert scenario.calls == ["move", "comment"]
 
 
 def test_second_recovery_after_restart_records_its_own_success(monkeypatch):
@@ -270,19 +265,19 @@ def test_second_recovery_after_restart_records_its_own_success(monkeypatch):
     autonomy._orphan_recovery_sync("test-key")
     assert [event["action"] for event in scenario.events].count("orphan_recovered") == 1
 
-    scenario.issue["state"] = {"name": "In Progress", "type": "started"}
+    scenario.issue["state"] = {"name": CLAIM, "type": "started"}
     scenario.issue["comments"]["nodes"].append(
-        {"body": "Session ID: `fedcba987654`"})
-    original_transition = scenario.transition
+        {"body": START["body"].replace("abc12345abcd", "fedcba987654"), "createdAt": "2026-11-30T16:00:00.000Z"})
+    original_move = scenario.move
 
-    def interrupted_transition(*args, **kwargs):
-        original_transition(*args, **kwargs)
+    def interrupted_move(*args, **kwargs):
+        original_move(*args, **kwargs)
         raise SystemExit("process stopped before the success event")
 
-    monkeypatch.setattr(autonomy, "transition_issue", interrupted_transition)
+    monkeypatch.setattr(autonomy, "move_issue", interrupted_move)
     with pytest.raises(SystemExit):
         autonomy._orphan_recovery_sync("test-key")
-    monkeypatch.setattr(autonomy, "transition_issue", original_transition)
+    monkeypatch.setattr(autonomy, "move_issue", original_move)
     monkeypatch.setattr(autonomy, "_logged_orphan_recoveries", set())
     calls_before_restart = scenario.calls[:]
     autonomy._orphan_recovery_sync("test-key")

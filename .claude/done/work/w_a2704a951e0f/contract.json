@@ -1,0 +1,58 @@
+{
+  "schema": "done/1",
+  "work_id": "w_a2704a951e0f",
+  "version": 2,
+  "supersedes": "w_270bef78134a",
+  "goal": "RA-8753 round 2: orphan recovery resolves ids, re-reads, writes once; anchored session start; live session rechecked on the fresh read",
+  "created_at_utc": "2026-12-12T23:20:02Z",
+  "identity_key": "ra-8753-orphan-recovery@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/ra-8753",
+  "baseline_observed": {
+    "head": "26d093113d712b3beb6c7262643cf171f3eeb7cc",
+    "branch": "ra-8753-orphan-recovery",
+    "dirty_count": 0
+  },
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "At HEAD the six orphan-recovery test files pass under the clean environment: claim guard, contract, quota recovery, watchdog, rate-limit repair and off-loop",
+      "recipe": "python3 .claude/done/work/w_a2704a951e0f/checks.py tests",
+      "timeout": 600
+    },
+    {
+      "id": "C2",
+      "text": "Red control: the final claim-guard tests fail (24 or more) against base 96aa87e6, where recovery read every started ticket and checked no status (from round 2 part of this is the harness patching names base lacks; C3 and C7 are the discriminating controls)",
+      "recipe": "python3 .claude/done/work/w_a2704a951e0f/checks.py red",
+      "timeout": 600
+    },
+    {
+      "id": "C3",
+      "text": "Mutation control: with the one claim-status comparison in autonomy_orphan_guard removed, the claim-guard tests fail (9 or more), including In Review and status-changed-between-read-and-write",
+      "recipe": "python3 .claude/done/work/w_a2704a951e0f/checks.py mutant",
+      "timeout": 600
+    },
+    {
+      "id": "C4",
+      "text": "ruff is clean on app/ (the CI scope) and on the four changed test files",
+      "recipe": "python3 .claude/done/work/w_a2704a951e0f/checks.py lint",
+      "timeout": 300
+    },
+    {
+      "id": "C5",
+      "text": "The file-length and function-length ratchets pass",
+      "recipe": "python3 .claude/done/work/w_a2704a951e0f/checks.py size",
+      "timeout": 300
+    },
+    {
+      "id": "C6",
+      "text": "The branch changes only the nine RA-8753 files and the two RA-8753 finish-line folders",
+      "recipe": "python3 .claude/done/work/w_a2704a951e0f/checks.py scope",
+      "timeout": 120
+    },
+    {
+      "id": "C7",
+      "text": "Review round 1 P1 controls: undoing each fix alone (fresh read moved before the id lookups; session start matched anywhere in a comment; live session not rechecked on the fresh read) makes exactly its two named guard tests fail",
+      "recipe": "python3 .claude/done/work/w_a2704a951e0f/checks.py mutant2",
+      "timeout": 900
+    }
+  ]
+}

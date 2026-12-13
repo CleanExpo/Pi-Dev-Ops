@@ -139,7 +139,7 @@ def test_recovery_state_env_invalid_falls_back_to_defaults(monkeypatch: pytest.M
 
 
 def test_orphan_recovery_state_missing_does_not_crash(monkeypatch: pytest.MonkeyPatch) -> None:
-    """transition_issue raises 'not found' RuntimeError → recovery routine
+    """The state lookup raises 'not found' RuntimeError → recovery routine
     skips that ticket, continues, records a state-missing event, does NOT
     propagate the exception."""
     a = _fresh_autonomy(monkeypatch, TAO_ORPHAN_RECOVERY_STATES=None)
@@ -147,21 +147,24 @@ def test_orphan_recovery_state_missing_does_not_crash(monkeypatch: pytest.Monkey
     fake_issue = {
         "id":         "issue-1",
         "identifier": "DR-465",
-        "comments":   {"nodes": [{"body": "Session ID: `abc12345abcd`"}]},
+        "state":      {"name": "Pi-Dev: In Progress", "type": "started"},  # RA-8753
+        "comments":   {"nodes": [{"body": "🤖 **Pi-CEO autonomous session started**\n\n- Session ID: `abc12345abcd`\n"}]},
     }
     fake_project = {"project_id": "p1", "team_id": a._DR_NRPG_TEAM_ID, "repo_url": "x", "name": "DR"}
 
     def fake_gql(api_key, query, variables=None):
+        if "OrphanIssueState" in query:
+            return {"issue": {"id": "issue-1", "state": fake_issue["state"]}}
         if "InProgressPiCeo" in query or "issues(filter" in query:
             return {"project": {"issues": {"nodes": [fake_issue]}}}
         return {}
 
-    def fake_transition(api_key, issue_id, state_name, team_id=None):
+    def fake_resolve(api_key, state_name, team_id=None):
         raise RuntimeError(f"State '{state_name}' not found in team {team_id} workflow")
 
     monkeypatch.setattr(a, "_load_portfolio_projects", lambda: [fake_project])
     monkeypatch.setattr(a, "_gql", fake_gql)
-    monkeypatch.setattr(a, "transition_issue", fake_transition)
+    monkeypatch.setattr(a, "_resolve_state_id", fake_resolve)
     monkeypatch.setattr(a, "add_label_to_issue", lambda *args, **kwargs: True)
 
     # _is_pi_ceo_orphan needs an empty live-session set to flag the ticket.
@@ -183,32 +186,32 @@ def test_orphan_recovery_routes_per_team_state(monkeypatch: pytest.MonkeyPatch) 
 
     transitions: list[tuple[str, str, str]] = []
 
-    def fake_transition(api_key, issue_id, state_name, team_id=None):
-        transitions.append((issue_id, state_name, team_id or ""))
+    def fake_move(api_key, issue_id, state_name, label_id):  # ids resolve to names
+        transitions.append((issue_id, state_name, ""))
 
     def issue(team_label: str) -> dict:
         return {
             "id":         f"issue-{team_label}",
-            "identifier": f"{team_label}-1",
-            "comments":   {"nodes": [{"body": "Session ID: `abc12345abcd`"}]},
+            "identifier": f"{team_label}-1", "state": {"name": "Pi-Dev: In Progress"},
+            "comments":   {"nodes": [{"body": "🤖 **Pi-CEO autonomous session started**\n\n- Session ID: `abc12345abcd`\n"}]},
         }
 
     ra_proj = {"project_id": "ra",   "team_id": a._RA_TEAM_ID,      "repo_url": "x", "name": "RA"}
     dr_proj = {"project_id": "drnp", "team_id": a._DR_NRPG_TEAM_ID, "repo_url": "x", "name": "DR"}
 
     def fake_gql(api_key, query, variables=None):
-        team_id = (variables or {}).get("teamId") or ""
         project_id = (variables or {}).get("projectId") or ""
         if project_id == "ra":
             return {"project": {"issues": {"nodes": [issue("RA")]}}}
         if project_id == "drnp":
             return {"project": {"issues": {"nodes": [issue("DR")]}}}
-        return {}
+        return {"issue": {"state": {"name": "Pi-Dev: In Progress"}}}  # RA-8753 re-read
 
     monkeypatch.setattr(a, "_load_portfolio_projects", lambda: [ra_proj, dr_proj])
     monkeypatch.setattr(a, "_gql", fake_gql)
-    monkeypatch.setattr(a, "transition_issue", fake_transition)
-    monkeypatch.setattr(a, "add_label_to_issue", lambda *args, **kwargs: True)
+    monkeypatch.setattr(a, "_resolve_state_id", lambda _k, s, team_id=None: s)
+    monkeypatch.setattr(a, "_resolve_or_create_label_detail", lambda _k, _t, n: (n, ""))
+    monkeypatch.setattr(a, "move_issue", fake_move)
     monkeypatch.setattr(a, "comment_on_issue", lambda *args, **kwargs: None)
 
     import sys
