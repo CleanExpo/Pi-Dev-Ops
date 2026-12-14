@@ -56,5 +56,19 @@ def is_held(packet: dict[str, Any] | None) -> bool:
                 or packet.get("project"))
 
 
+def is_legacy(packet: dict[str, Any] | None) -> bool:
+    """True for an idea approved, or filed, by the code before RA-9121.
+
+    That code never bound a project, so GO or filing evidence without a project marks
+    it. Phill's ruling (14/12/2026): such an idea is never filed automatically. It is
+    listed for a hand check in Linear, because what the old code left in Linear cannot
+    be proven from text. New GOs bind the project in the same write as the GO time.
+    """
+    if not packet or packet.get("project"):
+        return False
+    return bool(packet.get("go_at") or packet.get("linear_ticket") or packet.get("linear_issue_uuid")
+                or packet.get("execution_requested") or packet.get("linear_ticket_error"))
+
+
 def filing_started(packet: dict[str, Any]) -> bool:
     return bool(packet.get("linear_issue_uuid") or packet.get("linear_ticket"))

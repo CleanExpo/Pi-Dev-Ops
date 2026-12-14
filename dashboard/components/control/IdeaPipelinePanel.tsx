@@ -39,29 +39,26 @@ function ProjectSelect({ label, value, choices, disabled, onChange }: {
   );
 }
 
-function UnfiledRow({ row, choices, busy, onFile }: {
-  row: UnfiledIdea; choices: ProjectChoice[]; busy: boolean; onFile: (id: string, project: string | null) => void;
+// RA-9121 ruling (14/12/2026): a row with no project was approved under the old code,
+// so it is never filed from here, only named for a hand check in Linear.
+function UnfiledRow({ row, busy, onFile }: {
+  row: UnfiledIdea; busy: boolean; onFile: (id: string) => void;
 }) {
-  const [pick, setPick] = useState("");
+  const handCheck = row.legacy_blocked || !row.project;
   return (
     <li className="grid gap-1 border-t border-slate-700 pt-2">
       <p className="text-sm text-slate-100">{row.text}</p>
       <p className="text-xs text-text-muted">
-        {row.project ? `Project: ${row.project.id}` : "No project chosen"} · {filingLabel(row.filing)}
+        {row.project ? `Project: ${row.project.id}` : "Approved under the old code"} · {filingLabel(row.filing)}
       </p>
-      {row.legacy_blocked ? (
-        <p className="text-xs text-amber-300">An earlier filing may already be in Linear. Check Linear by hand; nothing new is filed.</p>
-      ) : row.project ? (
-        <button type="button" disabled={busy} className="w-fit rounded border border-slate-500 px-3 py-1 text-sm text-slate-100 disabled:opacity-40" onClick={() => onFile(row.idea_id, null)}>
+      {handCheck ? (
+        <p className="text-xs text-amber-300">
+          Never filed automatically. Check Linear by hand{row.legacy_ticket ? ` (the old code recorded ${row.legacy_ticket})` : ""}.
+        </p>
+      ) : (
+        <button type="button" disabled={busy} className="w-fit rounded border border-slate-500 px-3 py-1 text-sm text-slate-100 disabled:opacity-40" onClick={() => onFile(row.idea_id)}>
           Retry filing
         </button>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <ProjectSelect label={`Project for ${row.text}`} value={pick} choices={choices} disabled={busy} onChange={setPick} />
-          <button type="button" disabled={busy || !pick} className="rounded border border-slate-500 px-3 py-1 text-sm text-slate-100 disabled:opacity-40" onClick={() => onFile(row.idea_id, pick)}>
-            Choose project and file
-          </button>
-        </div>
       )}
     </li>
   );
@@ -223,8 +220,7 @@ export default function IdeaPipelinePanel() {
           <h3 className="text-xs uppercase tracking-wide text-text-muted">Approved, waiting for a job record</h3>
           <ul className="grid gap-2">
             {unfiled.map((row) => (
-              <UnfiledRow key={row.idea_id} row={row} choices={choices} busy={busy}
-                onFile={(id, project) => void goAndFile(id, project)} />
+              <UnfiledRow key={row.idea_id} row={row} busy={busy} onFile={(id) => void goAndFile(id, null)} />
             ))}
           </ul>
         </section>

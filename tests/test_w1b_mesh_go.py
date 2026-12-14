@@ -143,7 +143,7 @@ def test_go_execute_files_exactly_one_autonomous_ticket(tmp_path):
             return {"data": {"issues": {"nodes": []}}}
         created.append(variables["input"])
         return {"data": {"issueCreate": {"success": True, "issue": {
-            "id": "i1", "identifier": "RA-9001", "title": "x", "url": "u"}}}}
+            "id": variables["input"]["id"], "identifier": "RA-9001", "title": "x", "url": "u"}}}}
 
     packet = append_and_examine(tmp_path, "Teach shop owners to grow with a short video lesson.")
     dispose_idea(tmp_path, packet["idea_id"], "PROMOTE")

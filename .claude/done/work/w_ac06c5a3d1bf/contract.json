@@ -1,0 +1,40 @@
+{
+  "schema": "done/1",
+  "work_id": "w_ac06c5a3d1bf",
+  "version": 3,
+  "supersedes": "w_1175bac76c65",
+  "goal": "RA-9121: every new approval in Pi /control files exactly one Linear build job in the project Phill chose, or shows why it is waiting; an idea approved under the old code is never filed automatically and is listed for a hand check (Phill's ruling 14/12/2026)",
+  "created_at_utc": "2026-12-14T07:42:17Z",
+  "identity_key": "fix/idea-go-binds-project@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/pi-idea-go-project",
+  "baseline_observed": {
+    "head": "2b79adf275e84ce867d5f762115db4b04e691c87",
+    "branch": "fix/idea-go-binds-project",
+    "dirty_count": 13
+  },
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "New binding and filing tests pass: GO needs a registered, non-hands-off project; binding is one-way; re-intake keeps approval; concurrent GOs bind once; lost responses reuse one reserved Linear id; an idea approved under the old code is never bound, filed or linked and is listed for a hand check; no ticket text is ever searched; a success counts only with the reserved id and an identifier; unfiled ideas come from the packet store",
+      "recipe": "cd '/Volumes/MacBook SSD EXT/claude-worktrees/pi-idea-go-project' && /Users/phillmcgurk/Pi-Dev-Ops/.venv/bin/python -m pytest -q tests/test_idea_go_binding.py tests/test_idea_go_filing.py",
+      "timeout": 300
+    },
+    {
+      "id": "C2",
+      "text": "Every existing idea pipeline and W1b GO test still passes",
+      "recipe": "cd '/Volumes/MacBook SSD EXT/claude-worktrees/pi-idea-go-project' && /Users/phillmcgurk/Pi-Dev-Ops/.venv/bin/python -m pytest -q tests/test_idea_pipeline_board.py tests/test_idea_pipeline_cli.py tests/test_idea_pipeline_dispose.py tests/test_idea_pipeline_intake.py tests/test_idea_pipeline_live.py tests/test_idea_pipeline_route.py tests/test_w1b_mesh_go.py",
+      "timeout": 300
+    },
+    {
+      "id": "C3",
+      "text": "Panel tests: GO sends the chosen project, calls /go then /execute, shows the job identifier or the reason; a project pick never carries to another idea; a filing failure survives the next refresh; recovery is visible after reload",
+      "recipe": "cd '/Volumes/MacBook SSD EXT/claude-worktrees/pi-idea-go-project/dashboard' && /usr/local/bin/npx vitest run __tests__/idea-pipeline-panel.test.tsx __tests__/idea-pipeline-panel-go.test.tsx",
+      "timeout": 300
+    },
+    {
+      "id": "C4",
+      "text": "Only the RA-9121 slice files change",
+      "recipe": "/usr/bin/python3 '/Volumes/MacBook SSD EXT/claude-worktrees/pi-idea-go-project/.claude/done/work/w_ac06c5a3d1bf/scope.py'",
+      "timeout": 60
+    }
+  ]
+}

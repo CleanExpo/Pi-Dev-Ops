@@ -3,7 +3,7 @@ from __future__ import annotations
 
 
 import pytest
-from idea_go_fakes import IDEA, PDO, UG, FakeLinear, _filed_before, _legacy, _promoted  # noqa: F401
+from idea_go_fakes import IDEA, PDO, UG, FakeLinear, _legacy, _promoted  # noqa: F401
 
 from app.server.idea_pipeline import (
     PipelineGateError,
@@ -74,74 +74,67 @@ def test_found_issue_in_another_project_is_refused(tmp_path):
     assert linear.creates == []
 
 
-# ── Legacy packets are never filed twice ─────────────────────────────────────
+# ── Ideas approved under the old code: hand check only (Phill's ruling, 14/12/2026)
 
-def test_legacy_packet_with_a_ticket_cannot_be_bound(tmp_path):
-    idea = _legacy(tmp_path, linear_ticket={"identifier": "RA-7000", "id": "x", "url": "u", "state": "s"})
-    with pytest.raises(PipelineGateError, match="RA-7000"):
+def _calls(log):
+    def gql(query, variables=None):
+        log.append(query)
+        raise AssertionError("an old-code idea must not reach Linear")
+    return gql
+
+
+@pytest.mark.parametrize("fields", [
+    {},
+    {"execution_requested": True, "linear_ticket_error": "create_failed"},
+    {"linear_ticket": {"identifier": "RA-7000", "id": "x", "url": "u", "state": "s"}},
+])
+def test_an_old_code_approval_is_never_bound_filed_or_linked(tmp_path, fields):
+    idea = _legacy(tmp_path, **fields)
+    with pytest.raises(PipelineGateError, match="check Linear by hand"):
         authorize_go_for(tmp_path, idea, "unite-group")
+    log: list = []
+    with pytest.raises(PipelineGateError, match="check Linear by hand"):
+        try_execute_idea(tmp_path, idea, gql=_calls(log))
+    assert log == []
+    row = {r["idea_id"]: r for r in daily_snapshot(tmp_path)["unfiled"]}[idea]
+    assert row["legacy_blocked"] is True
+    assert row["legacy_ticket"] == (fields.get("linear_ticket") or {}).get("identifier")
 
 
-def test_legacy_packet_that_tried_to_file_is_not_auto_filed(tmp_path):
-    idea = _legacy(tmp_path, execution_requested=True, linear_ticket_error="create_failed")
-    with pytest.raises(PipelineGateError, match="Linear"):
-        authorize_go_for(tmp_path, idea, "unite-group")
-
-
-def test_legacy_go_that_never_tried_to_file_may_bind_once(tmp_path):
-    idea = _legacy(tmp_path)
-    bound = authorize_go_for(tmp_path, idea, "unite-group")
-    assert bound["project"]["id"] == "unite-group" and bound["go_at"] == "2026-12-01T00:00:00+00:00"
-
-
-def test_an_earlier_filing_in_another_project_is_refused_not_duplicated(tmp_path):
-    idea = _legacy(tmp_path)  # the old code may have filed before it saved anything
-    authorize_go_for(tmp_path, idea, "unite-group")
-    linear = FakeLinear(prior=[_filed_before(idea, PDO["linear_project_id"])])
+def test_an_old_code_ticket_is_named_never_vouched_for(tmp_path):
+    idea = _legacy(tmp_path, linear_ticket={"identifier": "RA-7000", "id": None, "url": None, "state": None})
     with pytest.raises(PipelineGateError, match="RA-7000"):
-        try_execute_idea(tmp_path, idea, gql=linear)
-    assert linear.creates == []
-    assert not read_packet(default_store_dir(tmp_path), idea).get("linear_issue_uuid")
+        try_execute_idea(tmp_path, idea, gql=_calls([]))
 
 
-def _blocked(tmp_path, idea, linear):
-    """Execute must refuse, name the issue, create nothing and keep the idea on screen."""
-    with pytest.raises(PipelineGateError, match="RA-70"):
-        try_execute_idea(tmp_path, idea, gql=linear)
-    packet = read_packet(default_store_dir(tmp_path), idea)
-    rows = {r["idea_id"]: r for r in daily_snapshot(tmp_path)["unfiled"]}
-    assert linear.creates == [] and not packet.get("linear_ticket") and not packet.get("linear_issue_uuid")
-    assert rows[idea]["legacy_blocked"] is True
-
-
-def test_an_earlier_filing_found_by_text_blocks_and_is_never_linked(tmp_path):
-    idea = _legacy(tmp_path)
-    authorize_go_for(tmp_path, idea, "unite-group")
-    _blocked(tmp_path, idea, FakeLinear(prior=[_filed_before(idea, UG["linear_project_id"])]))
-
-
-def test_text_added_below_the_footer_still_blocks_a_second_job(tmp_path):
-    idea = _legacy(tmp_path)
-    authorize_go_for(tmp_path, idea, "unite-group")
-    edited = _filed_before(idea, UG["linear_project_id"])
-    edited["description"] += "\n\nNote from Phill: started on this."
-    _blocked(tmp_path, idea, FakeLinear(prior=[edited]))
-
-
-def test_a_footer_stored_with_escaped_backticks_still_blocks(tmp_path):
-    idea = _legacy(tmp_path)
-    authorize_go_for(tmp_path, idea, "unite-group")
-    escaped = _filed_before(idea, UG["linear_project_id"])
-    escaped["description"] = escaped["description"].replace("`", "\\`")
-    _blocked(tmp_path, idea, FakeLinear(prior=[escaped]))
-
-
-def test_a_copied_footer_never_passes_as_the_build_job(tmp_path):
+def test_a_new_go_never_searches_ticket_text(tmp_path):
     idea = _promoted(tmp_path)
     authorize_go_for(tmp_path, idea, "unite-group")
-    note = _filed_before(idea, UG["linear_project_id"], ident="RA-7010")
-    note["description"] = "Backlog note quoting the job.\n" + note["description"].split("---\n")[1]
-    _blocked(tmp_path, idea, FakeLinear(prior=[note]))
+    seen: list = []
+    linear = FakeLinear()
+
+    def spy(query, variables=None):
+        seen.append(query)
+        return linear(query, variables)
+
+    try_execute_idea(tmp_path, idea, gql=spy)
+    assert not any("description" in q for q in seen) and len(linear.creates) == 1
+
+
+def test_a_create_reply_with_another_id_confirms_nothing(tmp_path):
+    idea = _promoted(tmp_path)
+    authorize_go_for(tmp_path, idea, "unite-group")
+    with pytest.raises(PipelineGateError, match="unconfirmed"):
+        try_execute_idea(tmp_path, idea, gql=FakeLinear(create="other_id"))
+    assert not read_packet(default_store_dir(tmp_path), idea).get("linear_ticket")
+
+
+def test_a_found_issue_without_an_identifier_confirms_nothing(tmp_path):
+    idea = _promoted(tmp_path)
+    authorize_go_for(tmp_path, idea, "unite-group")
+    with pytest.raises(PipelineGateError, match="unconfirmed"):
+        try_execute_idea(tmp_path, idea, gql=FakeLinear(lookup="found_no_identifier"))
+    assert not read_packet(default_store_dir(tmp_path), idea).get("linear_ticket")
 
 
 def test_park_after_an_old_filing_attempt_is_refused_so_nothing_can_hide_it(tmp_path):
@@ -177,26 +170,6 @@ def test_a_success_reply_without_the_job_keeps_the_idea_recoverable(tmp_path):
     assert idea in {r["idea_id"] for r in daily_snapshot(tmp_path)["unfiled"]}
 
 
-def test_earlier_filing_search_that_fails_reserves_and_creates_nothing(tmp_path):
-    idea = _promoted(tmp_path)
-    authorize_go_for(tmp_path, idea, "unite-group")
-    linear = FakeLinear(search="error")
-    with pytest.raises(PipelineGateError, match="unconfirmed"):
-        try_execute_idea(tmp_path, idea, gql=linear)
-    assert linear.creates == []
-    assert not read_packet(default_store_dir(tmp_path), idea).get("linear_issue_uuid")
-
-
-def test_copied_idea_text_without_the_footer_is_not_an_earlier_filing(tmp_path):
-    idea = _promoted(tmp_path)
-    authorize_go_for(tmp_path, idea, "unite-group")
-    copied = _filed_before(idea, PDO["linear_project_id"])
-    copied["description"] = f"Someone pasted idea `{idea}` into a note."
-    linear = FakeLinear(prior=[copied])
-    assert try_execute_idea(tmp_path, idea, gql=linear)["linear_ticket"]["identifier"] == "RA-9001"
-    assert len(linear.creates) == 1
-
-
 def test_a_crash_during_create_leaves_the_idea_unconfirmed_not_waiting(tmp_path):
     idea = _promoted(tmp_path)
     authorize_go_for(tmp_path, idea, "unite-group")
@@ -216,7 +189,7 @@ def test_linear_not_configured_is_named_not_called_unconfirmed(tmp_path):
 def test_execute_without_a_bound_project_files_nothing(tmp_path):
     idea = _legacy(tmp_path)
     linear = FakeLinear()
-    with pytest.raises(PipelineGateError, match="project"):
+    with pytest.raises(PipelineGateError, match="by hand"):
         try_execute_idea(tmp_path, idea, gql=linear)
     assert linear.creates == []
 

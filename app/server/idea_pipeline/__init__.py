@@ -8,6 +8,7 @@ from typing import Any
 
 from .constants import INTAKE_FILENAME, NORTH_STAR, VERDICTS
 from .dispose import (
+    LEGACY_REFUSAL,
     PipelineGateError,
     authorize_go,
     dispose,
@@ -16,7 +17,7 @@ from .dispose import (
 )
 from .intake import append_idea, default_intake_path, read_ideas
 from .packet import build_packet
-from .binding import eligible_projects, filing_started, is_held, resolve_project
+from .binding import eligible_projects, filing_started, is_held, is_legacy, resolve_project
 from .store import default_store_dir, list_packets, read_packet, save_locked, store_lock
 
 __all__ = [
@@ -127,8 +128,6 @@ _REASONS = {
     "team_lookup_failed": "Linear did not return the project's team settings. Retry shortly",
     "linear_not_configured": "Linear is not configured on this server (no access key). Nothing was sent",
     "linear_unreachable": "Linear could not be reached. Retry checks for the job before sending anything",
-    "search_failed": "Linear did not answer the check for an earlier job. Retry shortly",
-    "earlier_filing_found": "Linear already holds {identifier}, which names this idea. Check it in Linear by hand; nothing new is filed",
     "linear_rejected": "Linear refused the job. Retry checks for it by its reserved id before sending again",
     "create_unconfirmed": "Linear answered without the job's details. Retry checks for it by its reserved id",
     "lookup_failed": "Linear gave an unreadable answer about the reserved job. Retry checks again",
@@ -138,6 +137,13 @@ _REASONS = {
 def _execute_locked(repo_root: Path, idea_id: str, file_go_ticket: Any, gql: Any) -> dict[str, Any]:
     store, packet = _require_packet(repo_root, idea_id)
     updated = try_execute(packet)
+    if is_legacy(packet):
+        # Never filed or linked automatically (Phill's ruling, 14/12/2026); nothing is
+        # sent to Linear. A ticket the old code saved is named, never vouched for.
+        old = (packet.get("linear_ticket") or {}).get("identifier")
+        reason = LEGACY_REFUSAL + (f" The old code recorded {old}." if old else "")
+        save_locked(store, dict(packet, filing={"state": "refused", "reason": reason, "at": _now()}))
+        raise PipelineGateError(reason)
     if updated.get("linear_ticket"):
         save_locked(store, updated)
         return updated
@@ -150,7 +156,7 @@ def _execute_locked(repo_root: Path, idea_id: str, file_go_ticket: Any, gql: Any
     ticket = file_go_ticket(updated, gql=gql, save=lambda row: save_locked(store, row))
     if ticket.get("error"):
         code = str(ticket["error"])
-        unconfirmed = bool(ticket.get("unconfirmed")) or code in ("search_failed", "linear_unreachable")
+        unconfirmed = bool(ticket.get("unconfirmed")) or code == "linear_unreachable"
         reason = _REASONS.get(code, "").format(identifier=ticket.get("identifier") or "another job") or (
             "Linear did not confirm the job. It may exist already; retry checks for it by its reserved id"
             if unconfirmed else f"Linear refused the job ({code})"
@@ -175,15 +181,16 @@ def _unfiled(store: Path) -> list[dict[str, Any]]:
     """
     rows = []
     for row in list_packets(store):
-        if row.get("verdict") == "PROMOTE" and row.get("go_at") and not row.get("linear_ticket"):
+        # Old-code ideas stay listed even with a ticket: that ticket is unproven (RA-9121 ruling).
+        legacy = is_legacy(row)
+        if legacy or (row.get("verdict") == "PROMOTE" and row.get("go_at") and not row.get("linear_ticket")):
             rows.append({
-                "idea_id": row["idea_id"], "text": row.get("text", ""), "go_at": row["go_at"],
+                "idea_id": row["idea_id"], "text": row.get("text", ""), "go_at": row.get("go_at"),
                 "project": row.get("project") or None,
                 "filing": row.get("filing") or {"state": "not_started", "reason": "", "at": None},
                 "filing_started": filing_started(row),
-                # Needs a hand check in Linear: an old unbound attempt, or a job found by text.
-                "legacy_blocked": row.get("linear_ticket_error") == "earlier_filing_found" or (
-                    not row.get("project") and bool(row.get("execution_requested") or row.get("linear_ticket_error"))),
+                "legacy_blocked": legacy,
+                "legacy_ticket": (row.get("linear_ticket") or {}).get("identifier") if legacy else None,
             })
     return rows
 

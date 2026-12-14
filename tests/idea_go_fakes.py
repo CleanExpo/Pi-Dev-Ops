@@ -17,13 +17,10 @@ PDO = _ROWS["pi-dev-ops"]
 class FakeLinear:
     """Linear double. ``lookup`` answers the reserved-id lookup: 'absent', 'found', 'error' or a callable."""
 
-    def __init__(self, *, lookup="absent", create="ok", found_project=None, prior=None, search="ok",
-                 state="Ready for Pi-Dev"):
+    def __init__(self, *, lookup="absent", create="ok", found_project=None, state="Ready for Pi-Dev"):
         self.lookup, self.create, self.found_project, self.state = lookup, create, found_project, state
-        self.prior, self.search = prior or [], search
         self.creates: list[dict] = []
         self.lookups: list[str] = []
-        self.searches: list[dict] = []
 
     def __call__(self, query, variables=None):
         variables = variables or {}
@@ -39,6 +36,9 @@ class FakeLinear:
                 return {"error": "request_failed", "exception": "TimeoutError"}
             if self.create == "rejected":
                 return {"errors": [{"message": "Argument Validation Error"}]}
+            if self.create == "other_id":
+                return {"data": {"issueCreate": {"success": True, "issue": {
+                    "id": "someone-elses-id", "identifier": "RA-9002", "title": "x", "url": "u"}}}}
             if self.create == "empty":
                 return {"data": {"issueCreate": {"success": True, "issue": None}}}
             return {"data": {"issueCreate": {"success": True, "issue": {
@@ -50,16 +50,11 @@ class FakeLinear:
                 return {"data": {"issues": {"nodes": []}}}
             if mode == "error":
                 return {"error": "request_failed", "exception": "URLError"}
+            if mode == "found_no_identifier":
+                return {"data": {"issues": {"nodes": [{"id": variables.get("id"), "identifier": None}]}}}
             return {"data": {"issues": {"nodes": [{
                 "id": variables.get("id"), "identifier": "RA-9001", "url": "u", "state": {"name": self.state},
                 "project": {"id": self.found_project or UG["linear_project_id"]}}]}}}
-        if "issues(" in query:
-            self.searches.append(variables)
-            if self.search == "error":
-                return {"error": "request_failed", "exception": "URLError"}
-            assert "team" not in query, "the earlier-filing search must cover the whole workspace"
-            nodes = [row for row in self.prior if variables.get("marker", "") in row["description"]]
-            return {"data": {"issues": {"nodes": nodes, "pageInfo": {"hasNextPage": False}}}}
         raise AssertionError(f"unexpected query: {query[:60]}")
 
 
@@ -76,11 +71,3 @@ def _legacy(root: Path, **fields) -> str:
     packet.update(go_at="2026-12-01T00:00:00+00:00", **fields)
     write_packet(store, packet)
     return idea
-
-
-def _filed_before(idea: str, project_id: str, ident: str = "RA-7000") -> dict:
-    footer = f"Filed by the idea pipeline on execute (idea `{idea}`)."
-    return {"id": "old-1", "identifier": ident, "url": "u",
-            "description": f"## Idea\nx\n\n---\n{footer}", "project": {"id": project_id}}
-
-

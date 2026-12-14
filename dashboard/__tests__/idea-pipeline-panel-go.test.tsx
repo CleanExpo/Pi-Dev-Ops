@@ -121,20 +121,24 @@ describe("Idea pipeline GO and filing", () => {
     expect(posts).toEqual(["/api/pi-ceo/api/idea-pipeline/execute"]);
   });
 
-  it("RA-9121: an old GO with no project asks for one; a blocked one sends Phill to Linear", async () => {
+  it("RA-9121 ruling: an old-code approval is never filed from the panel, only named for a hand check", async () => {
     mockFetch(() => snapshot({
       packet: null, awaiting: 0,
       unfiled: [
         { idea_id: "idea-0000bbbb2222", text: "Old idea one", go_at: "2026-12-01T00:00:00Z", project: null,
-          filing: { state: "not_started", reason: "", at: null }, filing_started: false, legacy_blocked: false },
-        { idea_id: "idea-0000cccc3333", text: "Old idea two", go_at: "2026-12-01T00:00:00Z", project: null,
           filing: { state: "not_started", reason: "", at: null }, filing_started: false, legacy_blocked: true },
+        { idea_id: "idea-0000cccc3333", text: "Old idea two", go_at: "2026-12-01T00:00:00Z", project: null,
+          filing: { state: "not_started", reason: "", at: null }, filing_started: false, legacy_blocked: true,
+          legacy_ticket: "RA-7000" },
+        { idea_id: "idea-0000dddd4444", text: "Unmarked row", go_at: "2026-12-01T00:00:00Z", project: null,
+          filing: { state: "not_started", reason: "", at: null }, filing_started: false, legacy_blocked: false },
       ],
     }));
     render(<IdeaPipelinePanel />);
     expect(await screen.findByText(/Old idea one/)).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /Choose project and file/ })).toHaveLength(1);
-    expect(screen.getByText(/Check Linear by hand/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Retry filing|Choose project and file/ })).toBeNull();
+    expect(screen.getAllByText(/Check Linear by hand/)).toHaveLength(3);
+    expect(screen.getByText(/the old code recorded RA-7000/)).toBeTruthy();
   });
 
 });

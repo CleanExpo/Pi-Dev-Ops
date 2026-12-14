@@ -43,12 +43,14 @@ export interface Filing {
 export interface UnfiledIdea {
   idea_id: string;
   text: string;
-  go_at: string;
+  go_at: string | null;
   project: ProjectChoice | null;
   filing: Filing;
   filing_started: boolean;
-  /** An old GO that may already be in Linear under the old default: never auto-filed. */
+  /** Approved under the code before RA-9121: never filed automatically, hand check only. */
   legacy_blocked: boolean;
+  /** A ticket the old code recorded, named for the hand check; never vouched for. */
+  legacy_ticket?: string | null;
 }
 
 export function filingLabel(filing: Filing): string {

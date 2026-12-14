@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from idea_go_fakes import IDEA, PDO, UG, FakeLinear, _filed_before, _legacy, _promoted  # noqa: F401
+from idea_go_fakes import IDEA, PDO, UG, FakeLinear, _legacy, _promoted  # noqa: F401
 
 from app.server.idea_pipeline import (
     PipelineGateError,
