@@ -1,0 +1,12 @@
+{
+  "schema": "done/1",
+  "work_id": "w_cb58a8efad38",
+  "contract_digest": "3e1901a34d35ec4d5e1f7b6b8ec1e29fa4f78d1f2243833bb9554c25a53c1892",
+  "baseline_head": "0c48cb595fef8a1748ca924f9149bac9553dbda4",
+  "identity_key": "fix/idea-go-binds-project@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/pi-idea-go-project",
+  "locked_at_utc": "2026-12-14T06:52:18Z",
+  "criteria_count": 4,
+  "recipe_pins": {
+    "work/w_cb58a8efad38/scope.py": "cb5904ef4a23232e83c9c92ffbd3d8af1d6a53915f88fb8512385d6a7e3281b2"
+  }
+}

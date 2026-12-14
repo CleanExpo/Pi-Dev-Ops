@@ -7,13 +7,65 @@ import {
   IDEA_VERDICTS,
   canAuthorizeGo,
   disposeFeedback,
+  filingLabel,
+  projectChoices,
+  unfiledIdeas,
   type IdeaPacket,
   type IdeaPipelinePayload,
   type IdeaVerdict,
+  type ProjectChoice,
+  type UnfiledIdea,
 } from "@/lib/control/idea-pipeline";
 import styles from "./idea-pipeline-panel.module.css";
 
 const API = "/api/idea-pipeline";
+
+type FiledReply = { linear_ticket?: { identifier?: string } | null; project?: { id?: string } | null };
+
+function ProjectSelect({ label, value, choices, disabled, onChange }: {
+  label: string; value: string; choices: ProjectChoice[]; disabled: boolean; onChange: (id: string) => void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      className="rounded border border-slate-500 bg-transparent px-2 py-1.5 text-sm text-slate-100"
+      onChange={(event) => onChange(event.target.value)}
+    >
+      <option value="">Choose a project</option>
+      {choices.map((row) => <option key={row.id} value={row.id}>{row.id}</option>)}
+    </select>
+  );
+}
+
+function UnfiledRow({ row, choices, busy, onFile }: {
+  row: UnfiledIdea; choices: ProjectChoice[]; busy: boolean; onFile: (id: string, project: string | null) => void;
+}) {
+  const [pick, setPick] = useState("");
+  return (
+    <li className="grid gap-1 border-t border-slate-700 pt-2">
+      <p className="text-sm text-slate-100">{row.text}</p>
+      <p className="text-xs text-text-muted">
+        {row.project ? `Project: ${row.project.id}` : "No project chosen"} · {filingLabel(row.filing)}
+      </p>
+      {row.legacy_blocked ? (
+        <p className="text-xs text-amber-300">An earlier filing may already be in Linear. Check Linear by hand; nothing new is filed.</p>
+      ) : row.project ? (
+        <button type="button" disabled={busy} className="w-fit rounded border border-slate-500 px-3 py-1 text-sm text-slate-100 disabled:opacity-40" onClick={() => onFile(row.idea_id, null)}>
+          Retry filing
+        </button>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <ProjectSelect label={`Project for ${row.text}`} value={pick} choices={choices} disabled={busy} onChange={setPick} />
+          <button type="button" disabled={busy || !pick} className="rounded border border-slate-500 px-3 py-1 text-sm text-slate-100 disabled:opacity-40" onClick={() => onFile(row.idea_id, pick)}>
+            Choose project and file
+          </button>
+        </div>
+      )}
+    </li>
+  );
+}
 
 async function postJson<T>(path: string, body: object): Promise<T> {
   const res = await fetch(`/api/pi-ceo${path}`, {
@@ -44,6 +96,7 @@ export default function IdeaPipelinePanel() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [goProject, setGoProject] = useState("");
 
   // RA-7898: the idea pipeline is read by the shared poller (60 s); after a
   // write, `refresh()` asks it for one immediate re-read.
@@ -63,6 +116,8 @@ export default function IdeaPipelinePanel() {
 
   const packet: IdeaPacket | null = payload?.snapshot.packet ?? null;
   const legacyPacket = Boolean(packet && !packet.north_star_fit.source_revision);
+  const choices = projectChoices(payload?.snapshot);
+  const unfiled = unfiledIdeas(payload?.snapshot);
 
   async function dropIdea() {
     const text = draft.trim();
@@ -99,17 +154,25 @@ export default function IdeaPipelinePanel() {
     }
   }
 
-  async function sayGo() {
-    if (!packet) return;
+  // RA-9121: GO binds the chosen project, then files the one job there. A retry
+  // sends only /execute: the server reuses the reserved Linear id, never a second job.
+  async function goAndFile(ideaId: string, projectId: string | null) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      await postJson(`${API}/go`, { idea_id: packet.idea_id });
-      setNotice("GO recorded. Nothing has started.");
-      await refresh();
+      if (projectId) await postJson(`${API}/go`, { idea_id: ideaId, project: projectId });
+      const filed = await postJson<FiledReply>(`${API}/execute`, { idea_id: ideaId });
+      const ticket = filed.linear_ticket?.identifier;
+      if (ticket) {
+        setNotice(`Job ${ticket} filed in ${filed.project?.id ?? projectId}. A runner takes it when one is free.`);
+      } else {
+        setError("GO recorded, but Linear returned no job id. Retry filing.");
+      }
     } catch (exc) {
       setError(String(exc));
     } finally {
+      await refresh();
       setBusy(false);
     }
   }
@@ -123,7 +186,7 @@ export default function IdeaPipelinePanel() {
       <header className={styles.header}>
         <div>
           <h2>Tell Mission Control your idea</h2>
-          <p>One inbox for all projects. Choosing a card above does not attach the idea. Nothing starts without your GO.</p>
+          <p>One inbox for all projects. You choose the project at GO; the card above does not choose it. Nothing starts without your GO.</p>
         </div>
         <span className={styles.count}>
           {payload ? `${payload.snapshot.awaiting} waiting for a decision` : "Board status unknown"}
@@ -150,6 +213,18 @@ export default function IdeaPipelinePanel() {
         {error ? <p className="text-rose-300">{error}</p> : null}
         {notice && !error ? <p className="text-emerald-300">{notice}</p> : null}
       </div>
+
+      {unfiled.length ? (
+        <section aria-label="Approved ideas waiting for a job" className="mt-3 grid gap-2">
+          <h3 className="text-xs uppercase tracking-wide text-text-muted">Approved, no job yet</h3>
+          <ul className="grid gap-2">
+            {unfiled.map((row) => (
+              <UnfiledRow key={row.idea_id} row={row} choices={choices} busy={busy}
+                onFile={(id, project) => void goAndFile(id, project)} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {packet ? (
         <details className={styles.packet} open={Boolean(notice)}>
@@ -199,18 +274,20 @@ export default function IdeaPipelinePanel() {
                 {word}
               </button>
             ))}
+            {packet.go_at ? null : (
+              <ProjectSelect label="Project for this job" value={goProject} choices={choices}
+                disabled={busy} onChange={setGoProject} />
+            )}
             <button
               type="button"
-              disabled={busy || !canAuthorizeGo(packet)}
+              disabled={busy || !canAuthorizeGo(packet) || !goProject}
               className="rounded bg-amber-300 px-3 py-1.5 text-sm font-semibold text-slate-900 disabled:opacity-40"
-              onClick={() => void sayGo()}
+              onClick={() => void goAndFile(packet.idea_id, goProject)}
             >
               GO
             </button>
           </div>
-          {packet.go_at ? (
-            <p className="text-sm text-emerald-300">GO is on the record. Nothing has started.</p>
-          ) : null}
+          {packet.go_at ? <p className="text-sm text-emerald-300">GO is on the record for {packet.project?.id ?? "no project yet"}.</p> : null}
           </div>
         </details>
       ) : null}

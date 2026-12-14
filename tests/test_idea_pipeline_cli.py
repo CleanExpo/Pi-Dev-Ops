@@ -26,7 +26,7 @@ def test_cli_intake_dispose_go_execute(tmp_path: Path, capsys, monkeypatch) -> N
     assert main(["--root", str(tmp_path), "execute", idea_id]) == 2
     err = capsys.readouterr().err
     assert "without GO" in err
-    assert main(["--root", str(tmp_path), "go", idea_id]) == 0
+    assert main(["--root", str(tmp_path), "go", idea_id, "--project", "unite-group"]) == 0
     assert main(["--root", str(tmp_path), "execute", idea_id]) == 0
     out = capsys.readouterr().out
     assert '"executed": false' in out

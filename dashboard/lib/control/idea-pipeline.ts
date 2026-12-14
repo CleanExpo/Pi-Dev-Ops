@@ -22,6 +22,55 @@ export interface IdeaPacket {
   linear_id?: string;
   /** The node's gs-autoplan Board packet, markdown shown as plain text. */
   plan_packet_md?: string | null;
+  /** RA-9121: the project bound at GO. The job is filed there and nowhere else. */
+  project?: ProjectChoice | null;
+}
+
+/** RA-9121: a registry project GO may bind (both Linear ids, not hands-off). */
+export interface ProjectChoice {
+  id: string;
+  repo: string;
+}
+
+/** RA-9121: where filing stands. "unconfirmed" means Linear may hold the job already. */
+export interface Filing {
+  state: "not_started" | "filed" | "unconfirmed" | "refused" | string;
+  reason: string;
+  at: string | null;
+}
+
+/** RA-9121: a GO'd idea with no job yet, read from the packet store. */
+export interface UnfiledIdea {
+  idea_id: string;
+  text: string;
+  go_at: string;
+  project: ProjectChoice | null;
+  filing: Filing;
+  filing_started: boolean;
+  /** An old GO that may already be in Linear under the old default: never auto-filed. */
+  legacy_blocked: boolean;
+}
+
+export function filingLabel(filing: Filing): string {
+  if (filing.state === "unconfirmed") return `Filing unconfirmed: ${filing.reason}`;
+  if (filing.state === "refused") return `No job filed: ${filing.reason}`;
+  if (filing.state === "filed") return "Job filed";
+  return "Waiting to be filed";
+}
+
+/** Defensive read of the RA-9121 fields: an older backend sends neither. */
+export function projectChoices(snapshot: IdeaSnapshot | null | undefined): ProjectChoice[] {
+  const rows = snapshot?.projects;
+  return Array.isArray(rows)
+    ? rows.filter((row) => row && typeof row.id === "string" && typeof row.repo === "string")
+    : [];
+}
+
+export function unfiledIdeas(snapshot: IdeaSnapshot | null | undefined): UnfiledIdea[] {
+  const rows = snapshot?.unfiled;
+  return Array.isArray(rows)
+    ? rows.filter((row) => row && typeof row.idea_id === "string" && row.filing && typeof row.filing.state === "string")
+    : [];
 }
 
 export interface IdeaSnapshot {
@@ -32,6 +81,8 @@ export interface IdeaSnapshot {
   verdicts: string[];
   go_required: boolean;
   executed: boolean;
+  projects?: ProjectChoice[];
+  unfiled?: UnfiledIdea[];
 }
 
 export interface IdeaPipelinePayload {

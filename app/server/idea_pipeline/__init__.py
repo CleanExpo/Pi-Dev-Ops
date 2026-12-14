@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +17,8 @@ from .dispose import (
 )
 from .intake import append_idea, default_intake_path, read_ideas
 from .packet import build_packet
-from .store import default_store_dir, list_packets, read_packet, write_packet
+from .binding import eligible_projects, filing_started, is_held, resolve_project
+from .store import default_store_dir, list_packets, read_packet, save_locked, store_lock
 
 __all__ = [
     "INTAKE_FILENAME",
@@ -40,15 +43,16 @@ def examine_intake(repo_root: Path) -> list[dict[str, Any]]:
     intake, store = _paths(repo_root)
     ideas = read_ideas(intake)
     packets: list[dict[str, Any]] = []
-    for idea in ideas:
-        existing = read_packet(store, idea.idea_id)
-        if existing and existing.get("status") == "disposed":
-            packets.append(existing)
-            continue
-        packet = existing or build_packet(idea, ideas)
-        if existing is None:
-            write_packet(store, packet)
-        packets.append(packet)
+    with store_lock(store):
+        for idea in ideas:
+            existing = read_packet(store, idea.idea_id)
+            if existing and existing.get("status") == "disposed":
+                packets.append(existing)
+                continue
+            packet = existing or build_packet(idea, ideas)
+            if existing is None:
+                save_locked(store, packet)
+            packets.append(packet)
     # Mesh plan-lane items (mesh_packet.py) have no IDEAS.md line; list them too.
     seen = {row["idea_id"] for row in packets}
     packets.extend(row for row in list_packets(store)
@@ -60,11 +64,15 @@ def append_and_examine(
     repo_root: Path, text: str, *, source: str = "phill"
 ) -> dict[str, Any]:
     intake, store = _paths(repo_root)
-    idea = append_idea(intake, text, source=source)
-    ideas = read_ideas(intake)
-    packet = build_packet(idea, ideas)
-    write_packet(store, packet)
-    return packet
+    with store_lock(store):
+        idea = append_idea(intake, text, source=source)
+        existing = read_packet(store, idea.idea_id)
+        if is_held(existing):
+            # RA-9121: the same words again never undo a GO, its project or its job.
+            return existing  # type: ignore[return-value]
+        packet = build_packet(idea, read_ideas(intake))
+        save_locked(store, packet)
+        return packet
 
 
 def _require_packet(repo_root: Path, idea_id: str) -> tuple[Path, dict[str, Any]]:
@@ -76,49 +84,102 @@ def _require_packet(repo_root: Path, idea_id: str) -> tuple[Path, dict[str, Any]
 
 
 def dispose_idea(repo_root: Path, idea_id: str, word: str) -> dict[str, Any]:
-    store, packet = _require_packet(repo_root, idea_id)
-    updated = dispose(packet, word)
-    write_packet(store, updated)
-    return updated
+    with store_lock(default_store_dir(repo_root)):
+        store, packet = _require_packet(repo_root, idea_id)
+        updated = dispose(packet, word)
+        save_locked(store, updated)
+        return updated
 
 
-def authorize_go_for(repo_root: Path, idea_id: str) -> dict[str, Any]:
-    store, packet = _require_packet(repo_root, idea_id)
-    updated = authorize_go(packet)
-    write_packet(store, updated)
-    return updated
+def authorize_go_for(repo_root: Path, idea_id: str, project: str) -> dict[str, Any]:
+    """GO, bound to the registry project Phill chose (RA-9121)."""
+    row = resolve_project(project)
+    with store_lock(default_store_dir(repo_root)):
+        store, packet = _require_packet(repo_root, idea_id)
+        updated = authorize_go(packet, row)
+        if updated != packet:
+            save_locked(store, updated)
+        return updated
 
 
 def try_execute_idea(repo_root: Path, idea_id: str, *, gql: Any = None) -> dict[str, Any]:
-    """Record execute, then file exactly one Ready + pi-dev:autonomous ticket (W1b).
+    """Record execute, then file exactly one Ready + pi-dev:autonomous ticket (W1b, RA-9121).
 
-    Idempotent: a packet that already carries ``linear_ticket`` files nothing new.
-    A failed filing is saved on the packet and raised, so it is never silent.
+    Idempotent: a packet that already carries ``linear_ticket`` files nothing new. The
+    reserved Linear id is saved before any request, so a retry after a lost reply asks
+    for that same id instead of creating again. Every outcome is saved on the packet as
+    ``filing`` and a failure is raised, so it is never silent.
     """
-    import fcntl  # noqa: PLC0415
-
     from .go_ticket import file_go_ticket  # noqa: PLC0415 — keeps goal_ticket off import
 
-    store = default_store_dir(repo_root)
-    store.mkdir(parents=True, exist_ok=True)
-    with open(store / ".execute.lock", "w") as lock:  # one filing at a time, per store
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with store_lock(default_store_dir(repo_root)):
         return _execute_locked(repo_root, idea_id, file_go_ticket, gql)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+_REASONS = {
+    "go_project_missing": "no project is bound to this GO. Choose the project and press GO again",
+    "ticket_in_other_project": "the reserved Linear job is in another project. Check it in Linear",
+    "ready_state_missing": "the project's Linear team has no 'Ready for Pi-Dev' status",
+    "autonomy_label_missing": "the project's Linear team has no 'pi-dev:autonomous' label",
+}
 
 
 def _execute_locked(repo_root: Path, idea_id: str, file_go_ticket: Any, gql: Any) -> dict[str, Any]:
     store, packet = _require_packet(repo_root, idea_id)
     updated = try_execute(packet)
-    if not updated.get("linear_ticket"):
-        ticket = file_go_ticket(updated, gql=gql)
-        if ticket.get("error"):
-            updated["linear_ticket_error"] = ticket["error"]
-            write_packet(store, updated)
-            raise PipelineGateError(f"GO recorded, but the build ticket was not filed: {ticket['error']}.")
-        updated.pop("linear_ticket_error", None)
-        updated["linear_ticket"] = {k: ticket.get(k) for k in ("id", "identifier", "url", "state")}
-    write_packet(store, updated)
+    if updated.get("linear_ticket"):
+        save_locked(store, updated)
+        return updated
+    if not (updated.get("project") or {}).get("id"):
+        # Saved without execution_requested: no request left, so the idea may still bind once.
+        refused = dict(packet, filing={"state": "refused", "reason": _REASONS["go_project_missing"], "at": _now()})
+        save_locked(store, refused)
+        raise PipelineGateError(f"GO recorded, but no job was filed: {_REASONS['go_project_missing']}.")
+    if not updated.get("linear_issue_uuid"):
+        updated["linear_issue_uuid"] = str(uuid.uuid4())
+        save_locked(store, updated)  # reserved before any request leaves
+    ticket = file_go_ticket(updated, gql=gql)
+    if ticket.get("error"):
+        code = str(ticket["error"])
+        unconfirmed = bool(ticket.get("unconfirmed"))
+        reason = _REASONS.get(code) or (
+            "Linear did not confirm the job. It may exist already; retry checks for it by its reserved id"
+            if unconfirmed else f"Linear refused the job ({code})"
+        )
+        updated["linear_ticket_error"] = code
+        updated["filing"] = {"state": "unconfirmed" if unconfirmed else "refused", "reason": reason, "at": _now()}
+        save_locked(store, updated)
+        label = "Filing unconfirmed" if unconfirmed else "No job filed"
+        raise PipelineGateError(f"GO recorded for {updated['project']['id']}. {label}: {reason}.")
+    updated.pop("linear_ticket_error", None)
+    updated["linear_ticket"] = {k: ticket.get(k) for k in ("id", "identifier", "url", "state")}
+    updated["filing"] = {"state": "filed", "reason": "", "at": _now()}
+    save_locked(store, updated)
     return updated
+
+
+def _unfiled(store: Path) -> list[dict[str, Any]]:
+    """GO'd ideas with no ticket yet, read from the packet store itself (RA-9121).
+
+    Not from IDEAS.md: a re-parse can give an idea a different id, and a GO that is
+    waiting to be filed must never drop off the screen.
+    """
+    rows = []
+    for row in list_packets(store):
+        if row.get("verdict") == "PROMOTE" and row.get("go_at") and not row.get("linear_ticket"):
+            rows.append({
+                "idea_id": row["idea_id"], "text": row.get("text", ""), "go_at": row["go_at"],
+                "project": row.get("project") or None,
+                "filing": row.get("filing") or {"state": "not_started", "reason": "", "at": None},
+                "filing_started": filing_started(row),
+                "legacy_blocked": not row.get("project") and bool(
+                    row.get("execution_requested") or row.get("linear_ticket_error")),
+            })
+    return rows
 
 
 def _awaiting(packets: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -146,4 +207,6 @@ def daily_snapshot(repo_root: Path) -> dict[str, Any]:
         "verdicts": sorted(VERDICTS),
         "go_required": True,
         "executed": False,
+        "unfiled": _unfiled(default_store_dir(repo_root)),
+        "projects": [{"id": row["id"], "repo": row["repo"]} for row in eligible_projects()],
     }

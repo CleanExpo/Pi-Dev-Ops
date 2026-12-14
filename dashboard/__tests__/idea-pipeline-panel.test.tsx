@@ -37,6 +37,11 @@ function snapshot(overrides: Record<string, unknown> = {}) {
       verdicts: ["BACKLOG", "KILL", "PARK", "PROMOTE"],
       go_required: true,
       executed: false,
+      projects: [
+        { id: "pi-dev-ops", repo: "CleanExpo/Pi-Dev-Ops" },
+        { id: "unite-group", repo: "CleanExpo/unite-group" },
+      ],
+      unfiled: [],
       ...overrides,
     },
   };
@@ -48,10 +53,13 @@ function mockFetch(handler: (url: string, init?: RequestInit) => unknown) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const payload = handler(url, init);
+      if (payload instanceof Response) return payload;
       return new Response(JSON.stringify(payload), { status: 200 });
     }),
   );
 }
+
+const promoted = () => packet({ status: "disposed", verdict: "PROMOTE" });
 
 describe("Idea pipeline Board packet", () => {
   beforeEach(() => {
@@ -126,10 +134,94 @@ describe("Idea pipeline Board packet", () => {
     fireEvent.click(screen.getByRole("button", { name: "PROMOTE" }));
     expect(await screen.findByText(/Nothing has started/)).toBeTruthy();
     const go = screen.getByRole("button", { name: "GO" }) as HTMLButtonElement;
+    fireEvent.change(await screen.findByRole("combobox", { name: /Project for this job/ }), { target: { value: "pi-dev-ops" } });
     await waitFor(() => expect(go.disabled).toBe(false));
     fireEvent.click(go);
     expect(await screen.findByText(/GO is on the record/)).toBeTruthy();
     expect(screen.queryByText(/build started/i)).toBeNull();
+  });
+
+  it("RA-9121: GO needs a chosen project, then files one job there and shows it", async () => {
+    let current = snapshot({ packet: promoted(), awaiting: 0 });
+    const posts: { path: string; body: unknown }[] = [];
+    mockFetch((url, init) => {
+      if (init?.method !== "POST") return current;
+      const path = url.replace("/api/pi-ceo/api/idea-pipeline", "");
+      posts.push({ path, body: JSON.parse(String(init.body)) });
+      if (path === "/go") {
+        current = snapshot({ packet: packet({ ...promoted(), go_at: "2026-12-14T00:00:00Z" }), awaiting: 0 });
+        return { packet: current.snapshot.packet, go: true };
+      }
+      return { linear_ticket: { identifier: "RA-9001", url: "u" }, project: { id: "unite-group" } };
+    });
+    render(<IdeaPipelinePanel />);
+    fireEvent.click(await screen.findByText(/Board packet/));
+    const go = (await screen.findByRole("button", { name: "GO" })) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.change(screen.getByRole("combobox", { name: /Project for this job/ }), { target: { value: "unite-group" } });
+    await waitFor(() => expect(go.disabled).toBe(false));
+    fireEvent.click(go);
+    expect(await screen.findByText(/RA-9001 filed in unite-group/)).toBeTruthy();
+    expect(posts.map((row) => row.path)).toEqual(["/go", "/execute"]);
+    expect(posts[0].body).toEqual({ idea_id: "idea-abc123def456", project: "unite-group" });
+    expect(posts[1].body).toEqual({ idea_id: "idea-abc123def456" });
+  });
+
+  it("RA-9121: a failed filing shows the server's reason, never that a job exists", async () => {
+    mockFetch((url, init) => {
+      if (init?.method !== "POST") return snapshot({ packet: promoted(), awaiting: 0 });
+      if (url.endsWith("/go")) return { packet: promoted(), go: true };
+      return new Response(JSON.stringify({
+        detail: "GO recorded for unite-group. Filing unconfirmed: Linear did not confirm the job.",
+      }), { status: 409 });
+    });
+    render(<IdeaPipelinePanel />);
+    fireEvent.click(await screen.findByText(/Board packet/));
+    fireEvent.change(await screen.findByRole("combobox", { name: /Project for this job/ }), { target: { value: "unite-group" } });
+    fireEvent.click(screen.getByRole("button", { name: "GO" }));
+    expect(await screen.findByText(/Filing unconfirmed/)).toBeTruthy();
+    expect(screen.queryByText(/filed in unite-group/)).toBeNull();
+  });
+
+  it("RA-9121: an unfiled GO survives a reload and Retry calls execute once", async () => {
+    const posts: string[] = [];
+    mockFetch((url, init) => {
+      if (init?.method === "POST") {
+        posts.push(url);
+        return { linear_ticket: { identifier: "RA-9002", url: "u" }, project: { id: "unite-group" } };
+      }
+      return snapshot({
+        packet: null, awaiting: 0,
+        unfiled: [{
+          idea_id: "idea-0000aaaa1111", text: "Add a project selector", go_at: "2026-12-14T00:00:00Z",
+          project: { id: "unite-group", repo: "CleanExpo/unite-group" },
+          filing: { state: "unconfirmed", reason: "Linear did not confirm the job", at: null },
+          filing_started: true, legacy_blocked: false,
+        }],
+      });
+    });
+    render(<IdeaPipelinePanel />);
+    expect(await screen.findByText(/Add a project selector/)).toBeTruthy();
+    expect(screen.getByText(/Filing unconfirmed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Retry filing/ }));
+    expect(await screen.findByText(/RA-9002 filed in unite-group/)).toBeTruthy();
+    expect(posts).toEqual(["/api/pi-ceo/api/idea-pipeline/execute"]);
+  });
+
+  it("RA-9121: an old GO with no project asks for one; a blocked one sends Phill to Linear", async () => {
+    mockFetch(() => snapshot({
+      packet: null, awaiting: 0,
+      unfiled: [
+        { idea_id: "idea-0000bbbb2222", text: "Old idea one", go_at: "2026-12-01T00:00:00Z", project: null,
+          filing: { state: "not_started", reason: "", at: null }, filing_started: false, legacy_blocked: false },
+        { idea_id: "idea-0000cccc3333", text: "Old idea two", go_at: "2026-12-01T00:00:00Z", project: null,
+          filing: { state: "not_started", reason: "", at: null }, filing_started: false, legacy_blocked: true },
+      ],
+    }));
+    render(<IdeaPipelinePanel />);
+    expect(await screen.findByText(/Old idea one/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Choose project and file/ })).toHaveLength(1);
+    expect(screen.getByText(/Check Linear by hand/)).toBeTruthy();
   });
 
   it("submits an idea through the existing intake and clears the composer", async () => {

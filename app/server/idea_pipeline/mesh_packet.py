@@ -18,7 +18,7 @@ from typing import Any
 
 from .intake import RawIdea, idea_id_for
 from .packet import build_packet
-from .store import default_store_dir, list_packets, read_packet, write_packet
+from .store import default_store_dir, list_packets, read_packet, save_locked, store_lock
 
 PACKET_MAX_CHARS = 20_000
 TITLE_MAX_CHARS = 500
@@ -42,6 +42,9 @@ def _new(store: Path, linear_id: str, text: str) -> dict[str, Any]:
     idea_id = idea_id_for(text)
     if read_packet(store, idea_id) is not None:
         idea_id = idea_id_for(f"{linear_id} {text}")
+        if read_packet(store, idea_id) is not None:
+            # RA-9121: never overwrite another card, least of all a GO'd one.
+            raise ValueError(f"no free idea id for {linear_id}")
     idea = RawIdea(idea_id=idea_id, text=text, source="mesh",
                    intake_path=f"linear:{linear_id}")
     return build_packet(idea)
@@ -52,11 +55,12 @@ def attach_plan_packet(
 ) -> dict[str, Any]:
     store = default_store_dir(repo_root)
     text = _idea_text(linear_id, title)
-    packet = _find(store, linear_id, text) or _new(store, linear_id, text)
-    packet.update(
-        linear_id=linear_id,
-        plan_packet_md=packet_md[:PACKET_MAX_CHARS],
-        plan_packet_at=datetime.now(timezone.utc).isoformat(),
-    )
-    write_packet(store, packet)
-    return packet
+    with store_lock(store):  # RA-9121: one writer rule; re-read under the lock
+        packet = _find(store, linear_id, text) or _new(store, linear_id, text)
+        packet.update(
+            linear_id=linear_id,
+            plan_packet_md=packet_md[:PACKET_MAX_CHARS],
+            plan_packet_at=datetime.now(timezone.utc).isoformat(),
+        )
+        save_locked(store, packet)
+        return packet

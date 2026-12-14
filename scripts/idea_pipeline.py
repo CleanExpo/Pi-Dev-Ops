@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     disp.add_argument("verdict")
     go = sub.add_parser("go")
     go.add_argument("idea_id")
+    go.add_argument("--project", required=True, help="projects.json id the job is filed in")
     exe = sub.add_parser("execute")
     exe.add_argument("idea_id")
     args = parser.parse_args(argv)
@@ -56,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "dispose":
             return _print(dispose_idea(root, args.idea_id, args.verdict))
         if args.cmd == "go":
-            return _print(authorize_go_for(root, args.idea_id))
+            return _print(authorize_go_for(root, args.idea_id, args.project))
         return _print(try_execute_idea(root, args.idea_id))
     except (PipelineGateError, ValueError) as exc:
         print(str(exc), file=sys.stderr)

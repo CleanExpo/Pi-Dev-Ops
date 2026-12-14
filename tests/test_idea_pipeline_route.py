@@ -66,8 +66,9 @@ def test_execute_is_blocked_until_promote_and_go(client: TestClient) -> None:
     assert disposed.json()["executed"] is False
     still = client.post("/api/idea-pipeline/execute", json={"idea_id": idea_id})
     assert still.status_code == 409
-    go = client.post("/api/idea-pipeline/go", json={"idea_id": idea_id})
+    go = client.post("/api/idea-pipeline/go", json={"idea_id": idea_id, "project": "unite-group"})
     assert go.json()["packet"]["go_at"]
+    assert go.json()["packet"]["project"]["id"] == "unite-group"
     execute = client.post("/api/idea-pipeline/execute", json={"idea_id": idea_id})
     assert execute.status_code == 200
     assert execute.json()["executed"] is False

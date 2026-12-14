@@ -135,15 +135,18 @@ def test_go_execute_files_exactly_one_autonomous_ticket(tmp_path):
         if "team(id" in query:
             return {"data": {"team": {"states": {"nodes": [{"id": "st-ready", "name": "Ready for Pi-Dev"}]},
                                       "labels": {"nodes": [{"id": "lb-auto", "name": "pi-dev:autonomous"}]}}}}
-        if "issues(" in query:
-            return {"data": {"issues": {"nodes": []}}}
+        if "issue(id" in query:  # RA-9121: lookup by the reserved id, not by marker
+            if not created:
+                return {"errors": [{"message": "Entity not found: Issue"}]}
+            return {"data": {"issue": {"id": created[0]["id"], "identifier": "RA-9001", "url": "u",
+                                       "project": {"id": created[0]["projectId"]}}}}
         created.append(variables["input"])
         return {"data": {"issueCreate": {"success": True, "issue": {
             "id": "i1", "identifier": "RA-9001", "title": "x", "url": "u"}}}}
 
     packet = append_and_examine(tmp_path, "Teach shop owners to grow with a short video lesson.")
     dispose_idea(tmp_path, packet["idea_id"], "PROMOTE")
-    authorize_go_for(tmp_path, packet["idea_id"])
+    authorize_go_for(tmp_path, packet["idea_id"], "pi-dev-ops")
     first = try_execute_idea(tmp_path, packet["idea_id"], gql=gql)
     try_execute_idea(tmp_path, packet["idea_id"], gql=gql)
     assert len(created) == 1
@@ -162,15 +165,17 @@ def test_go_retry_after_a_lost_create_response_links_instead_of_duplicating(tmp_
         if "team(id" in query:
             return {"data": {"team": {"states": {"nodes": [{"id": "st", "name": "Ready for Pi-Dev"}]},
                                       "labels": {"nodes": [{"id": "lb", "name": "pi-dev:autonomous"}]}}}}
-        if "issues(" in query:  # reconcile: finds the ticket once one was created
-            nodes = [{"id": "i1", "identifier": "RA-9001", "url": "u"}] if creates else []
-            return {"data": {"issues": {"nodes": nodes}}}
+        if "issue(id" in query:  # reconcile by reserved id: found once one was created
+            if not creates:
+                return {"errors": [{"message": "Entity not found: Issue"}]}
+            return {"data": {"issue": {"id": creates[0]["id"], "identifier": "RA-9001", "url": "u",
+                                       "project": {"id": creates[0]["projectId"]}}}}
         creates.append(variables["input"])
         return {"errors": [{"message": "timeout after commit"}]}  # committed, response lost
 
     packet = append_and_examine(tmp_path, "Teach shop owners to grow with a short video lesson.")
     dispose_idea(tmp_path, packet["idea_id"], "PROMOTE")
-    authorize_go_for(tmp_path, packet["idea_id"])
+    authorize_go_for(tmp_path, packet["idea_id"], "pi-dev-ops")
     with pytest.raises(PipelineGateError):
         try_execute_idea(tmp_path, packet["idea_id"], gql=gql)
     again = try_execute_idea(tmp_path, packet["idea_id"], gql=gql)
