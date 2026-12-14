@@ -42,6 +42,15 @@ def test_corpus_is_well_formed():
     assert len(per_skill) >= 300 and min(per_skill.values()) >= 6
 
 
+def test_every_skill_keeps_its_canonical_split():
+    """Split is by skill (generate_corpus.split_for), so a held-out skill is never tuned on.
+    A relabel must move the row to its new skill's split, not keep the old skill's."""
+    from evals.skill_routing.generate_corpus import split_for
+
+    wrong = sorted({r["expected"] for r in ROWS if r["expected"] and r["split"] != split_for(r["expected"])})
+    assert wrong == [], f"rows whose split is not their skill's split: {wrong}"
+
+
 def test_every_skill_label_exists(catalogue):
     names = {c.name for c in catalogue}
     missing = {r["expected"] for r in LOADABLE if r["expected"]} - names
