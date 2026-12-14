@@ -44,14 +44,14 @@ app/server/spec_pipeline/**
 
 # Idea pipeline Board-packet GO. go_ticket.py stays open: it files the labelled
 # Linear ticket, which is the intake the Board kept.
-app/server/idea_pipeline/__init__.py
+# RA-9121 (14/12/2026): __init__.py, dispose.py, mesh_packet.py and store.py are
+# unfrozen only so the GO fix can bind the chosen project and file exactly one job.
+# Merging this PR is the founder's approval. The re-freeze PR restores the four
+# lines once the RA-9121 PR has merged.
 app/server/idea_pipeline/constants.py
-app/server/idea_pipeline/dispose.py
 app/server/idea_pipeline/examine.py
 app/server/idea_pipeline/intake.py
-app/server/idea_pipeline/mesh_packet.py
 app/server/idea_pipeline/packet.py
-app/server/idea_pipeline/store.py
 
 # Cron modules (10 of 13) — cron_fire_mesh.py stays open: it is the mesh dispatch path
 # 15/11/2026: founder approved unfreezing exactly app/server/cron_scheduler.py for

@@ -1,0 +1,12 @@
+{
+  "schema": "done/1",
+  "work_id": "w_a887bc5f1983",
+  "contract_digest": "f9a738ba19bd9c045e5abe6890a06c7702404f53217245e00481b8a27be5821d",
+  "baseline_head": "0c48cb595fef8a1748ca924f9149bac9553dbda4",
+  "identity_key": "unfreeze-idea-pipeline-ra-9121@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/pi-unfreeze-idea",
+  "locked_at_utc": "2026-12-14T19:18:12Z",
+  "criteria_count": 4,
+  "recipe_pins": {
+    "work/w_a887bc5f1983/checks.py": "29285471f4d46a71ead0059fd2696c13677139da903d4b86810cd3bca02f62dc"
+  }
+}
