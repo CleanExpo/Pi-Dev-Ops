@@ -8,9 +8,10 @@ One home per skill (CleanExpo/skills-library skills/HOMES.json): a skill whose h
 "library" is edited only there. `sync` copies each such skill's whole folder (its SKILL.md
 names sibling references, scripts and tests it needs), less caches, plus the library's
 skills/index.md (router phrases), HOMES.json and the other _EXTRAS, into skills-library/skills/,
-replacing what was there. Files are read from commit <sha>'s objects in the checkout, never its
-working tree. It pins that commit in skills-library.lock and writes skills-library/MANIFEST.json:
-the commit plus a sha256 for every copied file. A symlink or submodule in a copied folder, a name
+replacing what was there. It also copies only Python files from hooks/lib/ to skills-library/hooks/lib/
+with the same exclusions. All files come from commit <sha>'s objects, never the working tree.
+skills-library.lock pins that commit. MANIFEST.json records it and every file's sha256, keeping
+skill paths relative to skills/ and helper paths under hooks/lib/. A symlink or submodule, a name
 that is not a plain folder name, or a SKILL.md that is missing or whose frontmatter name differs
 from its folder stops the sync before anything is replaced.
 
@@ -23,6 +24,8 @@ own files by that path.
 
 `check` needs no network, so CI runs it on every PR (tests/test_skills_library_sync.py):
 - the files on disk are exactly MANIFEST.json's, byte for byte, and its commit is the lock's;
+- after a copied Python file adds hooks/lib to sys.path, each non-standard module it imports
+  must have a matching hooks/lib/<name>.py in the copy;
 - the copy holds the shared files (_EXTRAS) and at least one skill, and every home=library skill
   not listed in HELD_BACK is there, named as its folder, with nothing else beside them;
 - HELD_BACK names only home=library skills. A skill is held back while its files fail this
@@ -87,16 +90,17 @@ def _git(library: Path, *args: str) -> bytes:
 
 
 def _tree(library: Path, sha: str) -> dict[str, tuple[str, str]]:
-    """Every entry under skills/ in the pinned commit: path below skills/ -> (mode, object id).
+    """Entries under skills/ and hooks/lib/ in the pinned commit: path -> (mode, object id).
     Read from git's objects, never the working tree, so an edited, untracked or ignored file in
     the checkout cannot reach the copy (review round 3)."""
     _git(library, "cat-file", "-e", f"{sha}^{{commit}}")
     entries = {}
-    for record in _git(library, "ls-tree", "-r", "-z", "--full-tree", sha, "--", "skills/").split(b"\0"):
+    records = _git(library, "ls-tree", "-r", "-z", "--full-tree", sha, "--", "skills/", "hooks/lib")
+    for record in records.split(b"\0"):
         if record:
             meta, path = record.split(b"\t", 1)
             mode, _, oid = meta.decode().split()
-            entries[path.decode()[len("skills/"):]] = (mode, oid)
+            entries[path.decode()] = (mode, oid)
     return entries
 
 
@@ -104,12 +108,17 @@ def _entries(tree: dict[str, tuple[str, str]], top: str) -> list[tuple[str, str,
     """(path, object id, mode) of each file of one skill or shared entry; a symlink or submodule stops it."""
     found = [(path, mo) for path, mo in tree.items() if path == top or path.startswith(top + "/")]
     if not found:
-        raise ValueError(f"the commit has no skills/{top}")
+        raise ValueError(f"the commit has no {top}")
     for path, (mode, _) in found:
         if mode not in ("100644", "100755"):
-            raise ValueError(f"refusing skills/{path}: a symlink or submodule (mode {mode})")
-    return [(p, oid, mode) for p, (mode, oid) in found
-            if not (_SKIP_DIRS & set(p.split("/")[:-1]) or _SKIP_FILES.match(p.rsplit("/", 1)[-1]))]
+            raise ValueError(f"refusing {path}: a symlink or submodule (mode {mode})")
+    return [(p, oid, mode) for p, (mode, oid) in found if not _skipped(p)]
+
+
+def _skipped(rel: str) -> bool:
+    """The one skip rule: caches the copy never carries. `sync` drops them and `check` ignores them,
+    so running a copied installer or test (which writes __pycache__) does not make the copy unclean."""
+    return bool(_SKIP_DIRS & set(rel.split("/")[:-1]) or _SKIP_FILES.match(rel.rsplit("/", 1)[-1]))
 
 
 def _plan(library: Path, sha: str) -> list[tuple[str, str, str]]:
@@ -117,9 +126,9 @@ def _plan(library: Path, sha: str) -> list[tuple[str, str, str]]:
     tree = _tree(library, sha)
 
     def blob(path: str) -> str:
-        return _git(library, "cat-file", "blob", tree[path][1]).decode("utf-8")
+        return _git(library, "cat-file", "blob", tree[f"skills/{path}"][1]).decode("utf-8")
 
-    if "HOMES.json" not in tree:
+    if "skills/HOMES.json" not in tree:
         raise ValueError("the commit has no skills/HOMES.json")
     held = _baseline(HELD_BACK) or set()
     names = sorted(n for n, home in json.loads(blob("HOMES.json"))["homes"].items()
@@ -130,14 +139,22 @@ def _plan(library: Path, sha: str) -> list[tuple[str, str, str]]:
     for name in names:
         if not _NAME.match(name):
             raise ValueError(f"refusing skill name {name!r}: not a plain folder name")
-        plan += _entries(tree, name)
-        if f"{name}/SKILL.md" not in tree or _frontmatter_name(blob(f"{name}/SKILL.md"), name) != name:
+        plan += _entries(tree, f"skills/{name}")
+        if f"skills/{name}/SKILL.md" not in tree or _frontmatter_name(blob(f"{name}/SKILL.md"), name) != name:
             raise ValueError(f"refusing {name}: no SKILL.md, or its SKILL.md names a different skill")
-    return plan + [entry for extra in _EXTRAS for entry in _entries(tree, extra)]
+    for extra in _EXTRAS:
+        plan += _entries(tree, f"skills/{extra}")
+    if any(path.startswith("skills/hooks/lib/") for path, _, _ in plan):
+        raise ValueError("skills/hooks/lib/ would conflict with helper paths in MANIFEST.json")
+    if any(path.startswith("hooks/") for path in tree):
+        plan += [entry for entry in _entries(tree, "hooks/lib") if entry[0].endswith(".py")]
+    return plan
 
 
-def _digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def _linked(dest: Path, lock: Path) -> list[Path]:
+    root = dest.parent
+    return [p for p in (root, dest, root / "hooks", root / "hooks/lib", root / "MANIFEST.json", lock)
+            if p.is_symlink()]
 
 
 def sync(library: Path, sha: str, dest: Path = DEST, lock: Path = LOCK, verify=None) -> int:
@@ -146,7 +163,7 @@ def sync(library: Path, sha: str, dest: Path = DEST, lock: Path = LOCK, verify=N
     if not _SHA.match(sha):
         raise ValueError(f"sha must be 40 lower-case hex characters, got {sha!r}")
     plan = _plan(library, sha)
-    linked = [p for p in (dest.parent, dest, dest.parent / "MANIFEST.json", lock) if p.is_symlink()]
+    linked = _linked(dest, lock)
     if linked:
         raise ValueError(f"refusing to write through a symlink: {linked[0]}")
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -158,10 +175,16 @@ def sync(library: Path, sha: str, dest: Path = DEST, lock: Path = LOCK, verify=N
             (staged / rel).write_bytes(_git(library, "cat-file", "blob", oid))
             # Keep the commit's executable bit: skills run their scripts directly (review round 11).
             (staged / rel).chmod(0o755 if mode == "100755" else 0o644)
-        manifest = {"sha": sha, "files": {rel: _digest(staged / rel) for rel, _, _ in sorted(plan)},
-                    "executable": sorted(rel for rel, _, mode in plan if mode == "100755")}
-        shutil.rmtree(dest, ignore_errors=True)
-        staged.rename(dest)
+        files = {rel.removeprefix("skills/"): hashlib.sha256((staged / rel).read_bytes()).hexdigest()
+                 for rel, _, _ in sorted(plan)}
+        manifest = {"sha": sha, "files": files,
+                    "executable": sorted(rel.removeprefix("skills/") for rel, _, mode in plan if mode == "100755")}
+        for rel, target in (("hooks/lib", dest.parent / "hooks/lib"), ("skills", dest)):
+            if target.exists():
+                shutil.rmtree(target)
+            if (staged / rel).exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                (staged / rel).rename(target)
     finally:
         shutil.rmtree(staged, ignore_errors=True)
     (dest.parent / "MANIFEST.json").write_text(json.dumps(manifest, indent=1) + "\n", "utf-8")
@@ -171,7 +194,7 @@ def sync(library: Path, sha: str, dest: Path = DEST, lock: Path = LOCK, verify=N
     if failures:
         lock.write_text(old_lock, "utf-8")
         raise ValueError("the new copy fails the library_scan suite:\n" + "\n".join(failures))
-    return len({rel.split("/", 1)[0] for rel, _, _ in plan}) - len(_EXTRAS)
+    return len({rel.split("/")[1] for rel, _, _ in plan if rel.startswith("skills/")}) - len(_EXTRAS)
 
 
 def _baseline(path: Path) -> set[str] | None:
@@ -179,30 +202,6 @@ def _baseline(path: Path) -> set[str] | None:
         return None
     lines = (line.split("#", 1)[0].strip() for line in path.read_text("utf-8").splitlines())
     return {line for line in lines if line}
-
-
-def _copy_problems(dest: Path, lock: Path) -> list[str]:
-    """The copy against its manifest and the lock: bytes, file set, commit."""
-    manifest_path = dest.parent / "MANIFEST.json"
-    if not manifest_path.is_file():
-        return ["skills-library/MANIFEST.json is missing"]
-    manifest = json.loads(manifest_path.read_text("utf-8"))
-    pinned = lock.read_text("utf-8").strip() if lock.is_file() else ""
-    problems = [] if _SHA.match(pinned) else [f"skills-library.lock is not a 40-char SHA: {pinned!r}"]
-    if manifest.get("sha") != pinned:
-        problems.append(f"MANIFEST.json was synced at {manifest.get('sha')!r}, the lock says {pinned!r}")
-    links = [p for p in dest.rglob("*") if p.is_symlink()]
-    problems += [f"symlink in the copy: {p.relative_to(dest)}" for p in links]
-    on_disk = {p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file() and not p.is_symlink()}
-    expected = manifest.get("files", {})
-    problems += [f"not in MANIFEST.json: {rel}" for rel in sorted(on_disk - set(expected))]
-    problems += [f"missing from the copy: {rel}" for rel in sorted(set(expected) - on_disk)]
-    problems += [f"changed since sync: {rel}" for rel in sorted(on_disk & set(expected))
-                 if _digest(dest / rel) != expected[rel]]
-    executable = set(manifest.get("executable", []))
-    problems += [f"executable bit differs from the library commit: {rel}" for rel in sorted(on_disk & set(expected))
-                 if bool((dest / rel).stat().st_mode & 0o111) != (rel in executable)]
-    return problems
 
 
 def _home_problems(dest: Path, pdo_skills: Path, baseline: Path) -> list[str]:
@@ -251,33 +250,20 @@ def _scanner_rules():
     return rules
 
 
-def _secret_problems(dest: Path) -> list[str]:
-    """The scanner's own rules over every copied file, Markdown included: the scanner skips .md
-    for convenience, and skills are mostly Markdown (review round 3). Only a _WAIVED triple is
-    skipped: no placeholder word, on the line (round 7) or in the value (round 8), waives anything."""
-    rules, problems = _scanner_rules(), []
-    for path in sorted(p for p in dest.rglob("*") if p.is_file() and not p.is_symlink()):
-        text = path.read_text("utf-8", errors="replace")
-        for pattern, title, _ in rules._COMPILED:
-            for match in pattern.finditer(text):
-                number = text.count("\n", 0, match.start()) + 1
-                if ((title.startswith("JWT (") and rules._is_public_anon_jwt(match.group(0)))
-                        or (path.relative_to(dest).as_posix(), number, match.group(0)) in _WAIVED):
-                    continue
-                problems.append(f"secret-shaped value in the copy: {path.relative_to(dest)}:{number} ({title})")
-    return problems
-
-
 def check(dest: Path = DEST, pdo_skills: Path = ROOT / "skills", baseline: Path = OVERLAP_BASELINE,
           lock: Path = LOCK) -> list[str]:
     """Every problem with the copy, as one line each. Empty means clean."""
-    linked = [p for p in (dest.parent, dest, dest.parent / "MANIFEST.json", lock) if p.is_symlink()]
+    from scripts.skills_library_checks import copy_files, copy_problems, hook_problems, secret_problems
+
+    linked = _linked(dest, lock)
     if linked:
         return [f"symlink where the copy should be: {p}" for p in linked]
     if not dest.is_dir():
         return [f"{dest} does not exist"]
-    strays = sorted(p.name for p in dest.parent.iterdir() if p.name not in (dest.name, "MANIFEST.json"))
-    return [f"not part of the copy (left by an interrupted sync?): {name}" for name in strays] + _copy_problems(dest, lock) + _home_problems(dest, pdo_skills, baseline) + _secret_problems(dest)
+    files, problems = copy_files(dest, skip=_skipped)
+    return (problems + copy_problems(files, dest.parent / "MANIFEST.json", lock, _SHA)
+            + _home_problems(dest, pdo_skills, baseline) + secret_problems(files, _scanner_rules(), _WAIVED)
+            + hook_problems(files))
 
 
 def main(argv: list[str]) -> int:
