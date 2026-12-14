@@ -1,5 +1,4 @@
 """Copy library skills and their helpers without changing which skills Mission Control loads."""
-import hashlib
 import json
 import os
 import shutil
@@ -81,28 +80,18 @@ def test_this_repos_copy_is_clean():
 
 
 @pytest.fixture()
-def hook_copy(tmp_path, held_back):
+def hook_copy(layout):
     """A clean copy with both kinds of helper import and a matching manifest."""
-    dest = tmp_path / "copy" / "skills"
-    _skill(dest, "alpha")
-    (dest / "HOMES.json").write_text(json.dumps({"homes": {"alpha": "library"}}))
-    (dest / "library").mkdir()
-    for name in ("index.md", "README.md", "CLAUDE.md", "library/connections.md"):
-        (dest / name).write_text("Shared.")
-    (dest / "alpha/install.py").write_text(
+    lib = layout["library"]
+    (lib / "skills/alpha/install.py").write_text(
         'import os, sys\nsys.path.insert(0, os.path.join("..", "..", "hooks", "lib"))\n'
         'from hook_entry import home as user_home\nimport json\nimport other_helper as other\n')
-    hooks = dest.parent / "hooks/lib"
+    hooks = lib / "hooks/lib"
     hooks.mkdir(parents=True)
     (hooks / "hook_entry.py").write_bytes(b"def home(): pass\n")
     (hooks / "other_helper.py").write_bytes(b"# original\n")
-    files = {p.relative_to(dest).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-             for p in dest.rglob("*") if p.is_file()}
-    files.update({f"hooks/lib/{p.name}": hashlib.sha256(p.read_bytes()).hexdigest() for p in hooks.iterdir()})
-    (dest.parent / "MANIFEST.json").write_text(json.dumps({"sha": "a" * 40, "files": files}))
-    lock = tmp_path / "lock"
-    lock.write_text("a" * 40)
-    return {"dest": dest, "lock": lock, "pdo": tmp_path / "pdo", "baseline": held_back}
+    _resync(layout)
+    return layout
 
 
 def test_check_reports_missing_hook_imports(hook_copy):
@@ -161,11 +150,13 @@ def test_sync_copies_the_commit_not_the_working_tree(layout):
     lib, skills = layout["library"], layout["library"] / "skills"
     hooks = lib / "hooks/lib"
     (hooks / "__pycache__").mkdir(parents=True)
+    (skills / "alpha" / "install.py").write_text("import hook_entry\n")
     (hooks / "hook_entry.py").write_text("original = True")
     (hooks / "notes.md").write_text("Skip this.")
     (hooks / "__pycache__/old.py").write_text("stale")
     (lib / ".gitignore").write_text("*.secret\n")
     sha = _commit(lib)
+    (skills / "alpha" / "install.py").write_text("# no imports in the working tree\n")
     (hooks / "hook_entry.py").write_text("edited = True")
     (skills / "alpha" / "private.secret").write_text("ignored")
     (skills / "alpha" / "untracked.md").write_text("untracked")

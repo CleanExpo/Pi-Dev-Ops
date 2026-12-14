@@ -84,3 +84,82 @@ def test_caches_a_run_leaves_do_not_make_the_copy_unclean(hook_copy):  # noqa: F
     assert _check(hook_copy) == []
     (root / "hooks/lib/notes.txt").write_text("stray")
     assert "not a Python helper: hooks/lib/notes.txt" in _check(hook_copy)
+
+
+def test_sync_only_copies_reachable_non_test_helpers(hook_copy):  # noqa: F811
+    lib = hook_copy["library"]
+    hooks = lib / "hooks/lib"
+    (hooks / "test_entry.py").write_text("import missing_fixture\n")
+    (hooks / "unused.py").write_text("import missing_installer\n")
+    (hooks / "notes.md").write_text("Notes")
+    (hooks / "nested").mkdir()
+    (hooks / "nested/helper.py").write_text("pass\n")
+    (lib / "skills/vendored/run.py").write_text("import unused\n")
+    (lib / "skills/alpha/test_alpha.py").write_text("import test_entry\n")
+    _resync(hook_copy)
+    root = hook_copy["dest"].parent
+    assert sorted(p.name for p in (root / "hooks/lib").iterdir()) == ["hook_entry.py", "other_helper.py"]
+    manifest = json.loads((root / "MANIFEST.json").read_text())
+    assert manifest["hook_helpers_available"] == ["hook_entry", "other_helper", "unused"]
+    assert _check(hook_copy) == []
+    (root / "skills/alpha/test_alpha.py").write_text("import unused\n")
+    assert "alpha/test_alpha.py:1: missing hooks/lib/unused.py" in _check(hook_copy)
+
+
+def test_sync_follows_sibling_imports_and_check_names_the_importer(hook_copy):  # noqa: F811
+    lib = hook_copy["library"]
+    (lib / "skills/alpha/test_alpha.py").write_text("import a as first\n")
+    (lib / "hooks/lib/a.py").write_text("def load():\n    from b import value\n")
+    (lib / "hooks/lib/b.py").write_text("import a\nvalue = 1\n")
+    _resync(hook_copy)
+    hooks = hook_copy["dest"].parent / "hooks/lib"
+    assert (hooks / "a.py").is_file() and (hooks / "b.py").is_file()
+    assert _check(hook_copy) == []
+    (hooks / "b.py").unlink()
+    assert "hooks/lib/a.py:2: missing hooks/lib/b.py" in _check(hook_copy)
+    (hooks / "a.py").chmod(0o755)
+    assert "executable bit differs from the library commit: hooks/lib/a.py" in _check(hook_copy)
+
+
+def test_check_finds_helper_regardless_of_path_spelling(hook_copy):  # noqa: F811
+    (hook_copy["library"] / "skills/alpha/install.py").write_text(
+        'import sys\nfrom pathlib import Path\n'
+        'sys.path.insert(0, str((Path(__file__).parents[3] / "hooks" / "lib").resolve()))\n'
+        'import external_package, hook_entry as entry\n'
+        'sys.path.append("../hooks/lib")\nimport another_external_package\n')
+    _resync(hook_copy)
+    root = hook_copy["dest"].parent
+    assert _check(hook_copy) == []
+    (root / "hooks/lib/hook_entry.py").unlink()
+    assert "alpha/install.py:4: missing hooks/lib/hook_entry.py" in _check(hook_copy)
+
+
+@pytest.mark.parametrize("case", ["invalid JSON", "list", "sha", "files", "executable", "hook_helpers_available"])
+def test_check_reports_one_line_for_malformed_manifest(hook_copy, case):  # noqa: F811
+    path = hook_copy["dest"].parent / "MANIFEST.json"
+    manifest = json.loads(path.read_text())
+    if case == "invalid JSON":
+        path.write_text('{\n"sha":')
+    elif case == "list":
+        path.write_text("[]")
+    else:
+        manifest.pop(case, None)
+        path.write_text(json.dumps(manifest))
+    problems = _check(hook_copy)
+    assert len(problems) == 1 and "invalid MANIFEST.json" in problems[0] and "\n" not in problems[0]
+
+
+def test_check_only_ignores_regular_bytecode_inside_pycache(hook_copy):  # noqa: F811
+    dest = hook_copy["dest"]
+    cache = dest / "__pycache__"
+    cache.mkdir()
+    (cache / "good.pyc").write_bytes(b"\0")
+    assert _check(hook_copy) == []
+    (cache / "x.pyc").symlink_to(cache / "good.pyc")
+    (cache / "notes.txt").write_text("stray")
+    (dest / "alpha/elsewhere.pyc").write_bytes(b"\0")
+    problems = _check(hook_copy)
+    assert "symlink in the copy: __pycache__/x.pyc" in problems
+    assert "not in MANIFEST.json: __pycache__/notes.txt" in problems
+    assert "not in MANIFEST.json: alpha/elsewhere.pyc" in problems
+    assert not any("good.pyc" in problem for problem in problems)

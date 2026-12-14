@@ -1,14 +1,6 @@
 {
  "sha": "086feeca655d096ae907709b5a2ecd02a96d28e5",
  "files": {
-  "hooks/lib/block_log.py": "eefee861a52b70ad5da039cfc3ff623e002b177106fc7f520576bd6f95a0e673",
-  "hooks/lib/hook_block_events.py": "a3cad1d3f1ef89597eed42a871957b12791eb1545f023105c0b8c73b2ebccb2c",
-  "hooks/lib/hook_entry.py": "5a7a35469043ff696bba6bcc1052814fdb61a66ef56ab4e9670bbe6296343a24",
-  "hooks/lib/test_block_log.py": "8b161b6fa1980b175ddbc352c39b67d79aa8c98c7e52d9d722b1c57efb472ce1",
-  "hooks/lib/test_hook_block_events.py": "32db77eb9d076378326dcb10fea3bcb5f4af8087457050627a1af32ea9689e98",
-  "hooks/lib/test_hook_entry.py": "60653ad6067bce98900e6fdece01fc08a049f129590b6f61ab2b8ebbaa362ed2",
-  "hooks/lib/test_installer_home.py": "be8af1d13e4db5a4cf3234b7cd4c42b31a1842f508f63dfbe5a79e97faacd452",
-  "hooks/lib/tool_call.py": "aab0df0c73fd171a9ce20b557730ee78c4e1b5d68508ba35fcd6314c5fbe215a",
   "CLAUDE.md": "4ca8fa440385cadd169966285a79ea4f86d562132e1664ebe57973f2d05432bf",
   "HOMES.json": "32e11638aa232e5959a25a7c907eb0e91f8b7929eed9f8ad7fecfe1f5b271f1e",
   "README.md": "e4c679d165b9b7cb6b33a5dca55aa5b03222f9d0142ad1c99c2572f8fd974ac6",
@@ -396,6 +388,7 @@
   "handover-commands/templates.json": "8380d1b50d89ed13ba9fb7a906b0f410e66d5e9826cf52cba71c714189039c9a",
   "heygen-director/SKILL.md": "adeae6ba4bc42f3eabc2853639f10a2e83f96423a7998dbd46779486a2b98737",
   "heygen-director/references/digital-twin-quality.md": "590743aff208780993c8189be6a7db702e1c6236d3faedd76028ebd189537b70",
+  "hooks/lib/hook_entry.py": "5a7a35469043ff696bba6bcc1052814fdb61a66ef56ab4e9670bbe6296343a24",
   "image-reference-research/SKILL.md": "cfecd14a2def5a022e70279057ccd8c5af4597b4e00a7046e509f1ba0b3ffd12",
   "image-reference-research/eval/seed/fixtures.mjs": "8a35dc6ff31479e0b1122aa87e729751184affd58e7bbf41c23e8ec472cf7692",
   "image-reference-research/package.json": "b559b6f6850e48453dee0bcbf685bf1a18221ea497cc3c5d378835a456bead15",
@@ -889,5 +882,11 @@
   "waterline/scripts/challenge.sh",
   "waterline/scripts/ground.sh",
   "waterline/scripts/validate_report.py"
+ ],
+ "hook_helpers_available": [
+  "block_log",
+  "hook_block_events",
+  "hook_entry",
+  "tool_call"
  ]
 }
