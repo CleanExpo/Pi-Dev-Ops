@@ -135,6 +135,8 @@ def test_go_execute_files_exactly_one_autonomous_ticket(tmp_path):
         if "team(id" in query:
             return {"data": {"team": {"states": {"nodes": [{"id": "st-ready", "name": "Ready for Pi-Dev"}]},
                                       "labels": {"nodes": [{"id": "lb-auto", "name": "pi-dev:autonomous"}]}}}}
+        if "issues(" in query:  # RA-9121: workspace check for an earlier filing: none
+            return {"data": {"issues": {"nodes": []}}}
         if "issue(id" in query:  # RA-9121: lookup by the reserved id, not by marker
             if not created:
                 return {"errors": [{"message": "Entity not found: Issue"}]}
@@ -165,6 +167,8 @@ def test_go_retry_after_a_lost_create_response_links_instead_of_duplicating(tmp_
         if "team(id" in query:
             return {"data": {"team": {"states": {"nodes": [{"id": "st", "name": "Ready for Pi-Dev"}]},
                                       "labels": {"nodes": [{"id": "lb", "name": "pi-dev:autonomous"}]}}}}
+        if "issues(" in query:  # RA-9121: workspace check for an earlier filing: none
+            return {"data": {"issues": {"nodes": []}}}
         if "issue(id" in query:  # reconcile by reserved id: found once one was created
             if not creates:
                 return {"errors": [{"message": "Entity not found: Issue"}]}

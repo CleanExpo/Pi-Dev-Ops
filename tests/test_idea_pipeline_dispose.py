@@ -20,7 +20,7 @@ from app.server.idea_pipeline import go_ticket
 from app.server.idea_pipeline.dispose import dispose, try_execute
 
 
-def _fake_ticket(_packet, *, gql=None):
+def _fake_ticket(_packet, *, gql=None, save=None):
     """W1b: execute now files a Linear ticket; tests never reach Linear."""
     return {"id": "i1", "identifier": "RA-TEST", "url": "u", "state": "Ready for Pi-Dev"}
 

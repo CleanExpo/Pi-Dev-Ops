@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -122,9 +121,13 @@ def _now() -> str:
 
 _REASONS = {
     "go_project_missing": "no project is bound to this GO. Choose the project and press GO again",
-    "ticket_in_other_project": "the reserved Linear job is in another project. Check it in Linear",
+    "filed_in_other_project": "this idea was already filed as {identifier} in another project. Check that job in Linear",
     "ready_state_missing": "the project's Linear team has no 'Ready for Pi-Dev' status",
     "autonomy_label_missing": "the project's Linear team has no 'pi-dev:autonomous' label",
+    "team_lookup_failed": "Linear did not return the project's team settings. Retry shortly",
+    "linear_not_configured": "Linear is not configured on this server (no access key). Nothing was sent",
+    "linear_unreachable": "Linear could not be reached. Retry checks for the job before sending anything",
+    "search_failed": "Linear did not answer the check for an earlier job. Retry shortly",
 }
 
 
@@ -139,14 +142,12 @@ def _execute_locked(repo_root: Path, idea_id: str, file_go_ticket: Any, gql: Any
         refused = dict(packet, filing={"state": "refused", "reason": _REASONS["go_project_missing"], "at": _now()})
         save_locked(store, refused)
         raise PipelineGateError(f"GO recorded, but no job was filed: {_REASONS['go_project_missing']}.")
-    if not updated.get("linear_issue_uuid"):
-        updated["linear_issue_uuid"] = str(uuid.uuid4())
-        save_locked(store, updated)  # reserved before any request leaves
-    ticket = file_go_ticket(updated, gql=gql)
+    # The filer saves the reserved id, and "unconfirmed", before any request that could create.
+    ticket = file_go_ticket(updated, gql=gql, save=lambda row: save_locked(store, row))
     if ticket.get("error"):
         code = str(ticket["error"])
-        unconfirmed = bool(ticket.get("unconfirmed"))
-        reason = _REASONS.get(code) or (
+        unconfirmed = bool(ticket.get("unconfirmed")) or code in ("search_failed", "linear_unreachable")
+        reason = _REASONS.get(code, "").format(identifier=ticket.get("identifier") or "another job") or (
             "Linear did not confirm the job. It may exist already; retry checks for it by its reserved id"
             if unconfirmed else f"Linear refused the job ({code})"
         )

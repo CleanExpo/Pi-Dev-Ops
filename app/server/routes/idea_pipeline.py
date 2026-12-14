@@ -109,6 +109,13 @@ async def post_execute(body: IdeaIdBody) -> dict:
         "authorized": True,
         "linear_ticket": packet.get("linear_ticket"),
         "project": packet.get("project"),
-        "note": "GO recorded. One Ready for Pi-Dev + pi-dev:autonomous ticket is filed in the "
-                "chosen project; an executor picks it up. The pipeline itself starts no build.",
+        "note": _execute_note(packet),
     }
+
+
+def _execute_note(packet: dict) -> str:
+    """RA-9121: name the destination only when the packet is bound to one."""
+    where = "the chosen project" if packet.get("project") else (
+        "an earlier project, filed before projects were bound (check Linear)")
+    return (f"GO recorded. One Ready for Pi-Dev + pi-dev:autonomous ticket is filed in {where}; "
+            "an executor picks it up. The pipeline itself starts no build.")

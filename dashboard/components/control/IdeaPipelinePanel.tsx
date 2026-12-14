@@ -96,7 +96,8 @@ export default function IdeaPipelinePanel() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [goProject, setGoProject] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pick, setPick] = useState({ ideaId: "", project: "" }); // RA-9121: action errors survive polls; a pick belongs to one idea
 
   // RA-7898: the idea pipeline is read by the shared poller (60 s); after a
   // write, `refresh()` asks it for one immediate re-read.
@@ -118,6 +119,8 @@ export default function IdeaPipelinePanel() {
   const legacyPacket = Boolean(packet && !packet.north_star_fit.source_revision);
   const choices = projectChoices(payload?.snapshot);
   const unfiled = unfiledIdeas(payload?.snapshot);
+  const goProject = packet && pick.ideaId === packet.idea_id ? pick.project : "";
+  const shownError = actionError ?? error;
 
   async function dropIdea() {
     const text = draft.trim();
@@ -126,7 +129,7 @@ export default function IdeaPipelinePanel() {
       return;
     }
     setBusy(true);
-    setError(null);
+    setError(null); setActionError(null);
     try {
       await postJson(`${API}/intake`, { text, source: "phill" });
       setDraft("");
@@ -142,7 +145,7 @@ export default function IdeaPipelinePanel() {
   async function dispose(verdict: IdeaVerdict) {
     if (!packet) return;
     setBusy(true);
-    setError(null);
+    setError(null); setActionError(null);
     try {
       await postJson(`${API}/dispose`, { idea_id: packet.idea_id, verdict });
       setNotice(disposeFeedback(verdict));
@@ -158,19 +161,20 @@ export default function IdeaPipelinePanel() {
   // sends only /execute: the server reuses the reserved Linear id, never a second job.
   async function goAndFile(ideaId: string, projectId: string | null) {
     setBusy(true);
-    setError(null);
+    setActionError(null);
     setNotice(null);
     try {
       if (projectId) await postJson(`${API}/go`, { idea_id: ideaId, project: projectId });
       const filed = await postJson<FiledReply>(`${API}/execute`, { idea_id: ideaId });
       const ticket = filed.linear_ticket?.identifier;
       if (ticket) {
-        setNotice(`Job ${ticket} filed in ${filed.project?.id ?? projectId}. A runner takes it when one is free.`);
+        const where = filed.project?.id ?? projectId ?? "an earlier project (check Linear)";
+        setNotice(`Job ${ticket} filed in ${where}. A runner takes it when one is free.`);
       } else {
-        setError("GO recorded, but Linear returned no job id. Retry filing.");
+        setActionError("GO recorded, but Linear returned no job id. Retry filing.");
       }
     } catch (exc) {
-      setError(String(exc));
+      setActionError(String(exc));
     } finally {
       await refresh();
       setBusy(false);
@@ -210,13 +214,13 @@ export default function IdeaPipelinePanel() {
       </div>
 
       <div className="mt-3 min-h-[1.25rem] text-sm" aria-live="polite">
-        {error ? <p className="text-rose-300">{error}</p> : null}
-        {notice && !error ? <p className="text-emerald-300">{notice}</p> : null}
+        {shownError ? <p className="text-rose-300">{shownError}</p> : null}
+        {notice && !shownError ? <p className="text-emerald-300">{notice}</p> : null}
       </div>
 
       {unfiled.length ? (
         <section aria-label="Approved ideas waiting for a job" className="mt-3 grid gap-2">
-          <h3 className="text-xs uppercase tracking-wide text-text-muted">Approved, no job yet</h3>
+          <h3 className="text-xs uppercase tracking-wide text-text-muted">Approved, waiting for a job record</h3>
           <ul className="grid gap-2">
             {unfiled.map((row) => (
               <UnfiledRow key={row.idea_id} row={row} choices={choices} busy={busy}
@@ -276,7 +280,7 @@ export default function IdeaPipelinePanel() {
             ))}
             {packet.go_at ? null : (
               <ProjectSelect label="Project for this job" value={goProject} choices={choices}
-                disabled={busy} onChange={setGoProject} />
+                disabled={busy} onChange={(project) => setPick({ ideaId: packet.idea_id, project })} />
             )}
             <button
               type="button"

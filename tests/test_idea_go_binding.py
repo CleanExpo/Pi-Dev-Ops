@@ -6,13 +6,12 @@ response could lead to a second job. No live Linear call: every request is faked
 """
 from __future__ import annotations
 
-import json
 import threading
 from pathlib import Path
 
 import pytest
+from idea_go_fakes import IDEA, PDO, UG, FakeLinear, _filed_before, _legacy, _promoted  # noqa: F401
 
-from app.server.goal_ticket import _PROJECTS_JSON
 from app.server.idea_pipeline import (
     PipelineGateError,
     append_and_examine,
@@ -21,53 +20,7 @@ from app.server.idea_pipeline import (
     dispose_idea,
     try_execute_idea,
 )
-from app.server.idea_pipeline.store import default_store_dir, read_packet, write_packet
-
-IDEA = "Teach shop owners to grow with a short video lesson each week."
-_ROWS = {row["id"]: row for row in json.loads(_PROJECTS_JSON.read_text(encoding="utf-8"))["projects"]}
-UG = _ROWS["unite-group"]
-PDO = _ROWS["pi-dev-ops"]
-
-
-class FakeLinear:
-    """Linear double. ``lookup`` answers ``issue(id:)``: 'absent', 'found', 'error' or a callable."""
-
-    def __init__(self, *, lookup="absent", create="ok", found_project=None):
-        self.lookup, self.create, self.found_project = lookup, create, found_project
-        self.creates: list[dict] = []
-        self.lookups: list[str] = []
-
-    def __call__(self, query, variables=None):
-        variables = variables or {}
-        if "team(id" in query:
-            return {"data": {"team": {
-                "states": {"nodes": [{"id": "st-ready", "name": "Ready for Pi-Dev"}]},
-                "labels": {"nodes": [{"id": "lb-auto", "name": "pi-dev:autonomous"}]}}}}
-        if "issueCreate" in query:
-            self.creates.append(variables["input"])
-            if self.create == "lost":
-                return {"error": "request_failed", "exception": "TimeoutError"}
-            return {"data": {"issueCreate": {"success": True, "issue": {
-                "id": variables["input"].get("id"), "identifier": "RA-9001", "title": "x", "url": "u"}}}}
-        if "issue(id" in query:
-            self.lookups.append(variables.get("id"))
-            mode = self.lookup(self) if callable(self.lookup) else self.lookup
-            if mode == "absent":
-                return {"errors": [{"message": "Entity not found: Issue"}]}
-            if mode == "error":
-                return {"error": "request_failed", "exception": "URLError"}
-            return {"data": {"issue": {"id": variables.get("id"), "identifier": "RA-9001", "url": "u",
-                                       "project": {"id": self.found_project or UG["linear_project_id"]}}}}
-        if "issues(" in query:
-            return {"data": {"issues": {"nodes": []}}}
-        raise AssertionError(f"unexpected query: {query[:60]}")
-
-
-def _promoted(root: Path) -> str:
-    packet = append_and_examine(root, IDEA)
-    dispose_idea(root, packet["idea_id"], "PROMOTE")
-    return packet["idea_id"]
-
+from app.server.idea_pipeline.store import default_store_dir, read_packet
 
 # ── GO needs a real, allowed project ─────────────────────────────────────────
 
@@ -166,102 +119,6 @@ def test_dispose_before_filing_clears_project_and_go_together(tmp_path):
     authorize_go_for(tmp_path, idea, "unite-group")
     parked = dispose_idea(tmp_path, idea, "PARK")
     assert parked["go_at"] is None and parked.get("project") is None
-
-
-# ── Exactly one job across lost responses ────────────────────────────────────
-
-def test_two_executes_make_one_create(tmp_path):
-    idea = _promoted(tmp_path)
-    authorize_go_for(tmp_path, idea, "unite-group")
-    linear = FakeLinear()
-    try_execute_idea(tmp_path, idea, gql=linear)
-    try_execute_idea(tmp_path, idea, gql=linear)
-    assert len(linear.creates) == 1
-
-
-def test_lost_create_retries_send_the_same_reserved_id(tmp_path):
-    idea = _promoted(tmp_path)
-    authorize_go_for(tmp_path, idea, "unite-group")
-    linear = FakeLinear(create="lost")
-    for _ in range(2):
-        with pytest.raises(PipelineGateError, match="unconfirmed"):
-            try_execute_idea(tmp_path, idea, gql=linear)
-    assert len(linear.creates) == 2
-    assert linear.creates[0]["id"] and linear.creates[0]["id"] == linear.creates[1]["id"]
-    stored = read_packet(default_store_dir(tmp_path), idea)
-    assert stored["filing"]["state"] == "unconfirmed" and not stored.get("linear_ticket")
-
-
-def test_a_committed_create_whose_reply_was_lost_is_linked_on_retry(tmp_path):
-    idea = _promoted(tmp_path)
-    authorize_go_for(tmp_path, idea, "unite-group")
-    linear = FakeLinear(create="lost", lookup=lambda fake: "found" if fake.creates else "absent")
-    with pytest.raises(PipelineGateError):
-        try_execute_idea(tmp_path, idea, gql=linear)
-    linked = try_execute_idea(tmp_path, idea, gql=linear)
-    assert len(linear.creates) == 1 and linked["linear_ticket"]["identifier"] == "RA-9001"
-    assert linear.lookups[-1] == linear.creates[0]["id"]
-
-
-def test_unanswerable_lookup_never_creates(tmp_path):
-    idea = _promoted(tmp_path)
-    authorize_go_for(tmp_path, idea, "unite-group")
-    linear = FakeLinear(lookup="error")
-    with pytest.raises(PipelineGateError, match="unconfirmed"):
-        try_execute_idea(tmp_path, idea, gql=linear)
-    # The first attempt has no earlier create to find, so it may create; the lookup
-    # before it fails, which must stop the create.
-    assert linear.creates == []
-
-
-def test_found_issue_in_another_project_is_refused(tmp_path):
-    idea = _promoted(tmp_path)
-    authorize_go_for(tmp_path, idea, "unite-group")
-    store = default_store_dir(tmp_path)
-    packet = read_packet(store, idea)
-    packet["linear_issue_uuid"] = "00000000-0000-4000-8000-000000000001"
-    write_packet(store, packet)
-    linear = FakeLinear(lookup="found", found_project=PDO["linear_project_id"])
-    with pytest.raises(PipelineGateError, match="another project"):
-        try_execute_idea(tmp_path, idea, gql=linear)
-    assert linear.creates == []
-
-
-# ── Legacy packets are never filed twice ─────────────────────────────────────
-
-def _legacy(root: Path, **fields) -> str:
-    idea = _promoted(root)
-    store = default_store_dir(root)
-    packet = read_packet(store, idea)
-    packet.update(go_at="2026-12-01T00:00:00+00:00", **fields)
-    write_packet(store, packet)
-    return idea
-
-
-def test_legacy_packet_with_a_ticket_cannot_be_bound(tmp_path):
-    idea = _legacy(tmp_path, linear_ticket={"identifier": "RA-7000", "id": "x", "url": "u", "state": "s"})
-    with pytest.raises(PipelineGateError, match="RA-7000"):
-        authorize_go_for(tmp_path, idea, "unite-group")
-
-
-def test_legacy_packet_that_tried_to_file_is_not_auto_filed(tmp_path):
-    idea = _legacy(tmp_path, execution_requested=True, linear_ticket_error="create_failed")
-    with pytest.raises(PipelineGateError, match="Linear"):
-        authorize_go_for(tmp_path, idea, "unite-group")
-
-
-def test_legacy_go_that_never_tried_to_file_may_bind_once(tmp_path):
-    idea = _legacy(tmp_path)
-    bound = authorize_go_for(tmp_path, idea, "unite-group")
-    assert bound["project"]["id"] == "unite-group" and bound["go_at"] == "2026-12-01T00:00:00+00:00"
-
-
-def test_execute_without_a_bound_project_files_nothing(tmp_path):
-    idea = _legacy(tmp_path)
-    linear = FakeLinear()
-    with pytest.raises(PipelineGateError, match="project"):
-        try_execute_idea(tmp_path, idea, gql=linear)
-    assert linear.creates == []
 
 
 # ── Recovery comes from the packet store ─────────────────────────────────────
