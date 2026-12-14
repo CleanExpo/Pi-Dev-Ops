@@ -5,7 +5,8 @@ idea-pipeline item for that ticket so the Board panel shows it, matched in this 
 
 1. the item already carrying this ``linear_id`` (a re-review replaces the packet);
 2. the item whose text is the ticket title (same words, same idea) — only while it is
-   linked to no ticket or to this one; another ticket's card is never taken over;
+   linked to no ticket or to this one, and is not an old-code approval
+   (``binding.is_legacy``: hand check only, never linked to a ticket by its words);
 3. otherwise a new item, built by ``build_packet`` so the panel has every field it reads.
 
 Stored in the existing JSON store under ``.harness/idea-pipeline/`` — no new table.
@@ -16,6 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .binding import is_legacy
 from .intake import RawIdea, idea_id_for
 from .packet import build_packet
 from .store import default_store_dir, list_packets, read_packet, save_locked, store_lock
@@ -33,7 +35,9 @@ def _find(store: Path, linear_id: str, text: str) -> dict[str, Any] | None:
         if row.get("linear_id") == linear_id:
             return row
     row = read_packet(store, idea_id_for(text))
-    return row if row and row.get("linear_id") in (None, "", linear_id) else None
+    if not row or is_legacy(row):
+        return None
+    return row if row.get("linear_id") in (None, "", linear_id) else None
 
 
 def _new(store: Path, linear_id: str, text: str) -> dict[str, Any]:

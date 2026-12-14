@@ -41,7 +41,7 @@ def dispose(packet: dict[str, Any], word: str) -> dict[str, Any]:
         )
     # RA-9121: one freeze rule. Once GO is on record (or an old attempt ran), only
     # filing changes the packet, so a stale decision from another screen cannot undo it.
-    if is_held(packet) or packet.get("execution_requested") or packet.get("linear_ticket_error"):
+    if is_held(packet):
         raise PipelineGateError(
             "GO is already on record for this idea. It cannot be re-decided here; "
             "if it should not run, close its job in Linear once filed."
@@ -83,6 +83,7 @@ def authorize_go(packet: dict[str, Any], project: dict[str, str]) -> dict[str, A
     updated["go_at"] = _iso_now()
     updated["executed"] = False
     return updated
+
 
 def try_execute(packet: dict[str, Any]) -> dict[str, Any]:
     """Record an execute request. Refuses without GO.

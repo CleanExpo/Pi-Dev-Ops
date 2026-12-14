@@ -45,15 +45,16 @@ def resolve_project(key: str) -> dict[str, str]:
 
 
 def is_held(packet: dict[str, Any] | None) -> bool:
-    """True once GO is recorded or a Linear filing has begun.
+    """True once GO is recorded, a Linear filing has begun, or the idea is old-code.
 
-    A held packet is never rebuilt by intake or re-analysis: its verdict, GO time,
-    project, reserved Linear id and ticket stay exactly as they are.
+    The one rule every automatic writer obeys: a held packet is never rebuilt by
+    intake, re-decided, or matched to a plan ticket by its words. Its verdict, GO time,
+    project, reserved Linear id, ticket and old filing evidence stay as they are.
     """
     if not packet:
         return False
     return bool(packet.get("go_at") or packet.get("linear_issue_uuid") or packet.get("linear_ticket")
-                or packet.get("project"))
+                or packet.get("project") or is_legacy(packet))
 
 
 def is_legacy(packet: dict[str, Any] | None) -> bool:

@@ -202,3 +202,43 @@ def test_execute_note_names_no_destination_for_an_unbound_legacy_ticket():
     assert "chosen project" in _execute_note({"project": {"id": "unite-group"}})
     legacy = _execute_note({"linear_ticket": {"identifier": "RA-1"}})
     assert "chosen project" not in legacy and "check Linear" in legacy
+
+
+# ── Every writer and queue obeys the old-code rule (round 4) ─────────────────
+
+_PARKED = {"go_at": None, "execution_requested": True, "linear_ticket_error": "create_failed"}
+
+
+def test_re_entering_a_parked_old_code_idea_keeps_its_hand_check(tmp_path):
+    idea = _legacy(tmp_path, **_PARKED)
+    assert append_and_examine(tmp_path, IDEA)["linear_ticket_error"] == "create_failed"
+    rows = {row["idea_id"]: row for row in daily_snapshot(tmp_path)["unfiled"]}
+    assert rows[idea]["legacy_blocked"] is True
+    with pytest.raises(PipelineGateError, match="by hand"):
+        authorize_go_for(tmp_path, idea, "unite-group")
+
+
+@pytest.mark.parametrize("fields", [{}, _PARKED])
+def test_a_plan_ticket_is_never_attached_to_an_old_code_idea(tmp_path, fields):
+    from app.server.idea_pipeline.mesh_packet import attach_plan_packet
+
+    idea = _legacy(tmp_path, **fields)
+    card = attach_plan_packet(tmp_path, "RA-555", "plan", title=IDEA)
+    assert card["idea_id"] != idea
+    assert not read_packet(default_store_dir(tmp_path), idea).get("linear_id")
+
+
+def test_an_old_code_idea_never_takes_the_go_slot(tmp_path):
+    _legacy(tmp_path, **_PARKED)
+    current = daily_snapshot(tmp_path)["packet"]
+    assert current is None or not current.get("linear_ticket_error")
+
+
+@pytest.mark.parametrize("mode", ["other_node", "node_without_id"])
+def test_a_lookup_listing_another_issue_is_a_failed_lookup(tmp_path, mode):
+    idea = _promoted(tmp_path)
+    authorize_go_for(tmp_path, idea, "unite-group")
+    linear = FakeLinear(lookup=mode)
+    with pytest.raises(PipelineGateError, match="unconfirmed"):
+        try_execute_idea(tmp_path, idea, gql=linear)
+    assert linear.creates == []

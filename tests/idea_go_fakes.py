@@ -50,6 +50,10 @@ class FakeLinear:
                 return {"data": {"issues": {"nodes": []}}}
             if mode == "error":
                 return {"error": "request_failed", "exception": "URLError"}
+            if mode == "other_node":
+                return {"data": {"issues": {"nodes": [{"id": "someone-elses-id", "identifier": "RA-9002"}]}}}
+            if mode == "node_without_id":
+                return {"data": {"issues": {"nodes": [{"identifier": "RA-9002"}]}}}
             if mode == "found_no_identifier":
                 return {"data": {"issues": {"nodes": [{"id": variables.get("id"), "identifier": None}]}}}
             return {"data": {"issues": {"nodes": [{
@@ -65,9 +69,10 @@ def _promoted(root: Path) -> str:
 
 
 def _legacy(root: Path, **fields) -> str:
+    """An old-code approval. ``go_at=None`` is the old GO, failed filing, then PARK."""
     idea = _promoted(root)
     store = default_store_dir(root)
     packet = read_packet(store, idea)
-    packet.update(go_at="2026-12-01T00:00:00+00:00", **fields)
+    packet.update({"go_at": "2026-12-01T00:00:00+00:00", **fields})
     write_packet(store, packet)
     return idea

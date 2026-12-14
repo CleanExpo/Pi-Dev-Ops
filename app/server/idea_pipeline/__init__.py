@@ -203,7 +203,7 @@ def _pending_go(packets: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         row
         for row in packets
-        if row.get("verdict") == "PROMOTE" and not row.get("go_at")
+        if row.get("verdict") == "PROMOTE" and not row.get("go_at") and not is_legacy(row)
     ]
 
 

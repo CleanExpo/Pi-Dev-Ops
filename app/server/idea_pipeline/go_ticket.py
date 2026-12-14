@@ -83,10 +83,12 @@ def _lookup(gql: GqlFn, uuid: str) -> dict[str, Any]:
     nodes = ((res.get("data") or {}).get("issues") or {}).get("nodes")
     if res.get("errors") or not isinstance(nodes, list):
         return {"error": "lookup_failed"}
-    hit = next((n for n in nodes if isinstance(n, dict) and n.get("id") == uuid), None)
-    if hit and not hit.get("identifier"):
-        return {"error": "lookup_failed"}  # an issue with no identifier confirms nothing
-    return {"found": hit} if hit else {"absent": True}
+    if not nodes:
+        return {"absent": True}  # only an empty list means the reserved id is unused
+    hit = nodes[0] if len(nodes) == 1 and isinstance(nodes[0], dict) else {}
+    if hit.get("id") != uuid or not hit.get("identifier"):
+        return {"error": "lookup_failed"}  # another issue, or one with no identifier, confirms nothing
+    return {"found": hit}
 
 
 def _linked(issue: dict[str, Any], project: dict[str, Any]) -> dict[str, Any]:
