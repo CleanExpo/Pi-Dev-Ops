@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE.parent / "scripts"
@@ -222,8 +223,39 @@ class BrainJsResolution(unittest.TestCase):
         """A bare ~/2nd* glob would run brain.js out of any directory starting with '2nd'."""
         self.assertEqual(crew_preflight.VAULT_DIRS, ("2nd Brain", "2nd-brain"))
 
-    def test_resolves_on_this_machine(self):
-        self.assertIsNotNone(crew_preflight.find_brain_js())
+    def _home_with(self, vault_dir):
+        """A temporary HOME holding brain.js under `vault_dir`, or no vault when None."""
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        home = Path(td.name)
+        if vault_dir is not None:
+            brain = home / vault_dir / "2nd Brain" / "_system" / "brain.js"
+            brain.parent.mkdir(parents=True)
+            brain.write_text("// stub\n")
+        patcher = mock.patch.object(Path, "home", return_value=home)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return home
+
+    def test_resolves_under_each_known_vault_name(self):
+        """Guards the machine-specific-path failure: both checkout names resolve, on any
+        machine, without the real vault (a CI job has an empty HOME)."""
+        for name in crew_preflight.VAULT_DIRS:
+            with self.subTest(vault=name):
+                home = self._home_with(name)
+                self.assertEqual(crew_preflight.find_brain_js(),
+                                 home / name / "2nd Brain" / "_system" / "brain.js")
+
+    def test_unknown_vault_name_is_not_run(self):
+        self._home_with("2nd-brain-old")
+        self.assertIsNone(crew_preflight.find_brain_js())
+
+    def test_no_vault_reads_as_unavailable(self):
+        self._home_with(None)
+        self.assertIsNone(crew_preflight.find_brain_js())
+        stamp, detail = crew_preflight.grounding_status()
+        self.assertEqual(stamp, "UNAVAILABLE")
+        self.assertIn("brain.js not found", detail)
 
 
 class LogFailureIsLoud(unittest.TestCase):
@@ -261,10 +293,6 @@ class GroundingStamp(unittest.TestCase):
         stamp, detail = crew_preflight.grounding_status()
         self.assertIn(stamp, {"OK", "DEGRADED", "UNAVAILABLE"})
         self.assertTrue(detail)
-
-    def test_brain_js_resolves_on_this_machine(self):
-        """Guards the machine-specific-path failure the estate has hit before."""
-        self.assertIsNotNone(crew_preflight.find_brain_js())
 
 
 if __name__ == "__main__":

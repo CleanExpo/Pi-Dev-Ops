@@ -44,9 +44,44 @@ written outside the repo, because a tracked file would change the head a receipt
 | `docs/session-handoffs/` | the repo folder may change |
 | `.session-handoff/` | older sessions |
 | `%APPDATA%/Claude/side-session-notes/<session>/` (`AppData/Roaming/Claude/side-session-notes/`) | side sessions, and any worktree whose head must not move |
+| `~/session-handoffs/` | `/session-handoff` outside a repo |
 
 Compare by the time written inside the file, then by file time. Name the file you chose and
 the homes you searched; "no handoff found" is true only for the homes listed.
+
+**Claim it straight after choosing it (UNI-3935).** On 13/12/2026 two sessions resumed one
+handoff and both acted on it. Run (the session id comes from `CLAUDE_CODE_SESSION_ID`, which
+Claude Code sets; pass `--session <id>` only where that variable is absent):
+
+```bash
+python3 ~/.claude/skills/resume-from-handoff/scripts/handoff_claim.py acquire <handoff-file>
+```
+
+This applies to a handoff read from a file. A handoff pasted into the conversation has no file
+to claim: carry on without a claim and say so in your first report.
+
+Exit 0 means the file is yours for two hours. Run the same command again at least every hour
+while you work: it renews your claim, and if it ever returns exit 2 another session has taken
+over after yours expired, so stop and report that. Exit 2 on the first run means another
+session holds it and the message names who and until when: stop, report that, and do not pick
+an older handoff to get round it. Exit 3 (damaged claim, no session id, no lock) also stops the
+run. If you abandon the resume early, release the claim (see session-handoff). If you claimed
+with `--session <id>`, pass the same `--session <id>` to every renew and release. The claim
+file is the one write allowed before Phase 3 ends.
+
+Claims need macOS or Linux (fcntl locking and hard links); on anything else exit 3 means run
+the resume from a Mac or Linux machine. Machines sharing handoffs must keep their clocks in
+sync (NTP): a claim written by a clock more than five minutes ahead is refused with exit 3, and
+another session may take over only five minutes after the expiry (exit 2 until then). A session
+paused longer than the expiry must run `acquire` again before continuing; it then starts a new
+claim, not a renewal. A "malformed claim" exit 3 leaves the file untouched: confirm no session
+is still working from this handoff, then delete the sidecar by hand (UNI-3942). The script never
+writes a claim it would itself refuse. A handoff with other hard links is refused (exit 3): one
+handoff, one path. The clock is always the machine's own; there is no `--now` option. Temp
+files are written in the private `.handoff-claim-tmp/` folder beside the handoff; a link or a
+non-folder at that name is refused (exit 3). A crash between writing and linking can leave a
+temp file there: it is never read, and is safe to delete by hand when no claim is being taken.
+The script deletes nothing except its own temp from the same run and, on release, the sidecar.
 
 **0b. Expire old release evidence.** The release gate refuses a review or receipt older than
 `MAX_AGE` (24 h, `skills/pr-release-gate/scripts/pr_release_gate.py`), measured from its own
@@ -98,6 +133,7 @@ Parse the handoff and extract:
 - Deferred + open questions
 - Pick up here (start-here steps, do-not-redo list, first command to run)
 - Risk notes
+- Model routing (task, model, effort, reason, start; absent in handoffs written before 14/12/2026)
 
 If the input is not a recognisable handoff, say so and stop.
 
@@ -148,6 +184,11 @@ Produce this before doing any work:
 - **Still-valid pickup instructions:** which "start here" steps still apply
 - **Now-invalid / changed steps:** steps the drift has obsoleted, with why
 - **Blockers:** anything that prevents a clean resume
+- **Model routing:** the table Phase 4 will act on (task, model, effort, one-line reason,
+  start). Read `~/.claude/skills/context-cockpit/references/model-routing.md` (the Library
+  copy, from any repo) and check the handoff's Model routing section against it; where they
+  differ, that file wins, including its interim rule while the Claude verdict lane is held.
+  When the handoff has no such section, write the table yourself from that file and say so.
 
 Stop conditions (do NOT resume — surface and ask):
 
@@ -161,9 +202,27 @@ Stop conditions (do NOT resume — surface and ask):
 Only after Phase 3 reports MATCH or MINOR DRIFT (and you have stated your plan):
 
 1. Skip everything in the handoff's **Do not redo** list.
-2. Follow the **Start here** steps, adjusted for any minor drift noted in Phase 3.
-3. Run the handoff's **First command to run** (or the corrected equivalent).
-4. Respect the repo's normal gates — e.g. run `/judge` before building anything new that
+2. **Route the work before building anything itself** (founder, 14/12/2026, UNI-3982:
+   "I dont know why I need to contiually point this out ... start using OpenAI GPT6-3
+   Astra"). Act on the Model routing table stated in the Phase 3 report. Launch each task
+   routed to Codex whose `Start` is `now`, with its brief in a file, from the task's worktree;
+   launch an `after <step>` task as soon as that step's output exists, and leave a
+   `deferred: <blocker>` task alone until the blocker clears:
+
+   ```bash
+   codex exec -m gpt-6.3-astra -c model_reasoning_effort=high -s workspace-write -C <worktree> -o <out.md> - < <brief.md>   # build
+   codex exec -m gpt-6.3-astra -c model_reasoning_effort=high -s read-only -C <worktree> -o <out.md> - < <brief.md>         # review of Claude-written code
+   ```
+
+   Take each command's model and effort from the routing table, not from this example (the
+   example shows `model-routing.md`'s hard-implementation values; routine work runs on
+   `gpt-6-sol` with `medium`). Codex runs on the ChatGPT subscription login, never an API key.
+   While Codex builds, Claude orchestrates: it writes the briefs, reviews what comes back,
+   runs the tests and fault checks itself, and commits. A task kept for Claude carries its
+   one-line reason in the Phase 3 table.
+3. Follow the **Start here** steps, adjusted for any minor drift noted in Phase 3.
+4. Run the handoff's **First command to run** (or the corrected equivalent).
+5. Respect the repo's normal gates — e.g. run `/judge` before building anything new that
    was not already approved in the handoff; honour `CLAUDE.md` / `AGENTS.md` boundaries.
 
 Keep the user informed: state what you are resuming, what you are skipping, and why.
@@ -182,3 +241,5 @@ End with a short status:
 
 - Before relaying a linked session's note, call `get_session` and compare `lastActivityAt` with the clock; an archived session never picks up finished background runs. If `isArchived` is true, check its worktree for unpublished work with read-only git and tell the founder.
 - MacBook: sessions started from one parent session in the Claude desktop app share a notes folder at `~/Library/Application Support/Claude/side-session-notes/<parent session id>/`. When a side session's note says "the notes folder", list it before relaying anything; `find` with a small depth under the home folder does not reach it, `mdfind -name <file>` does. It exists on the MacBook only, so a board card that points there must carry the full path and say so, or hold the findings itself.
+- Astra's workspace-write sandbox cannot write the git index of a worktree: that index lives in the main checkout's `.git/worktrees/<name>/`, outside the sandboxed folder, so `git add` and `git commit` fail inside `codex exec` (evidence-engine resume, 14/12/2026, five commits Astra built). Do not widen the sandbox. Astra edits the files; Claude commits after its own test and fault runs pass on the result.
+- Put every Codex brief in a file and pass it on stdin (`- < brief.md`). The release-gate hook refuses a heredoc whose text contains git words (commit, push, merge), so a brief typed inline as a heredoc is blocked before Codex starts (lessons K-B1).

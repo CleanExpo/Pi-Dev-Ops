@@ -214,6 +214,48 @@ class FailClosedDoneGate(unittest.TestCase):
         cmd = '"%s" "%s" init --authorised-by x && echo hi > src.ts' % (sys.executable, DONECTL)
         self.assertEqual(decide("Bash", {"command": cmd}, r), "DENY")
 
+    def test_unbootstrapped_refusals_say_run_init_alone(self):
+        # UNI-3915, 12/12/2026: a fresh worktree of a repo that COMMITS contract.json and
+        # lock.json has a .claude/done folder but no BOOTSTRAP.json, so every Bash call is
+        # refused. The refusal said "Run `donectl init ...`", the agent ran
+        # `donectl init ... 2>&1 | tail -3`, and that was refused with the SAME text,
+        # because only a donectl call with nothing else on the line is let through.
+        # Several turns were lost. Each refusal that sends the agent to donectl must say
+        # to run it alone. The decisions themselves must not move.
+        fragments = ("alone", "no pipe", "redirect", "&&")
+        r = self.repo()
+        d = os.path.join(r, ".claude", "done")
+        os.makedirs(d)
+        for name in ("contract.json", "lock.json"):
+            with open(os.path.join(d, name), "w", newline="\n") as f:
+                f.write("{}\n")
+        sh(["git", "add", "-A"], r)
+        sh(["git", "commit", "-q", "-m", "tracked done tree"], r)
+        self.assertFalse(os.path.exists(os.path.join(d, donectl.BOOTSTRAP_MARKER)))
+
+        res = donectl.preflight("Bash", {"command": "true"}, r)
+        self.assertEqual(res["decision"], "DENY")
+        for frag in fragments:
+            self.assertIn(frag, res["reason"], "unbootstrapped tree")
+
+        base = '"%s" "%s" init --authorised-by x' % (sys.executable, DONECTL)
+        self.assertEqual(decide("Bash", {"command": base}, r), "ALLOW")
+        self.assertEqual(decide("Bash", {"command": base + " 2>&1 | tail -3"}, r), "DENY")
+        self.assertEqual(decide("Bash", {"command": base + " > out.txt"}, r), "DENY")
+
+        # Bootstrapped, but no contract yet: start/lock are the next commands.
+        self.bootstrap(r)
+        res = donectl.preflight("Bash", {"command": "true"}, r)
+        self.assertEqual(res["decision"], "DENY")
+        for frag in fragments:
+            self.assertIn(frag, res["reason"], "no locked contract")
+
+        r2 = self.repo()
+        res = donectl.preflight("Bash", {"command": "true"}, r2)
+        self.assertEqual(res["decision"], "DENY")
+        for frag in fragments:
+            self.assertIn(frag, res["reason"], "no tree")
+
     def test_bootstrap_path_traversal_is_denied(self):
         r = self.repo()
         self.bootstrap(r)

@@ -67,7 +67,7 @@ The `/nexus` skill dispatches to the farm via this decision table:
 | `/ceo-mode` | Board/strategic | `claude-3` (Sonnet) | `claude-2` |
 | `/cto` | Architecture decisions | `claude-2` | `claude-3` |
 | `/security-audit` | Security review | `claude-2` | `claude-3` |
-| `/tao-loop` coding | Code generation | `codex-1` (o3) | `claude-2` |
+| `/tao-loop` coding | Code generation | `codex-1` (Codex CLI default) | `claude-2` |
 | Root `/tao` | Full autonomous mission | Farm round-robin | — |
 
 Every fallback is a subscription worker. When no worker in the row is available, stop and report; do not fall back to an API-key lane (CLAUDE.md, "Subscription accounts only").

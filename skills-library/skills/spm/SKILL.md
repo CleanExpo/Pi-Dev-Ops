@@ -152,9 +152,12 @@ the defaults, and read his newest pick back before building on any of them.
 
 ## 3. The crew — senior, sub and Pi Durable agents
 
-Choose the cheapest crew that can be proven right. Main thread coordinates; it does not collect. The full
-bench, convened to the tier: specialist seats (`references/moa-board.md`), the Board (`ceo-board`), the greats
-(`pantheon`), the `judge`, the engineering bench, domain orchestrators from `skills/index.md`; never role-played.
+**The lead manages; it does not build.** It plans, writes briefs, checks results and talks to Phill; implementation,
+reviews and release steps go to other sessions or sub-agents, and a follow-up goes by `SendMessage` to the session that
+already knows the code before a new one starts. Large work runs as workstreams (`references/workstreams.md`): one
+lead-written `tasks/TASK-<n>/` folder per deliverable, `scripts/needs_you.py <spec folder>` as the only asks sent to Phill
+(one recommendation each), every PR bound to Auto-fix so failures reach the owning session. Choose the cheapest crew that can
+be proven right; bench to the tier: `references/moa-board.md` seats, `ceo-board`, `pantheon`, `judge`, engineering bench, domain orchestrators; never role-played.
 
 | Crew | Use for | How | Model |
 |---|---|---|---|
@@ -163,12 +166,9 @@ bench, convened to the tier: specialist seats (`references/moa-board.md`), the B
 | **Pi Durable agents** | long-running, resumable, crash-safe jobs that outlive a session: estate audits, batch passes, overnight runs | `@unite/durable-spike` (UNI-2780). **Status today: spike under review, flag `PI_DURABLE_SPIKE=1`, no model calls.** Check it has merged before planning on it; until then mark `UNAVAILABLE` in §17 and use the fallback below | API-credit key only — never Max OAuth in a third-party harness |
 | **Off-Claude lanes** | gates, heavy runs, independent review | gates/CI-mirror on the Mac mini (`fleet-compute`, mini-gate pattern); review via `lane_registry.py` — Codex first, fresh-context Claude only as a recorded degradation | — |
 
-Harnesses (`references/harnesses.md`): repeat job → a piloted `.claude/workflows/` script · new capability →
-`forge` · "beat X" → `gauntlet-loop` · overnight backlog → `shipyard` · stuck `/goal` → `goal-circuit-breaker`.
-
-Rules: a sub-agent's green is `[UNCONFIRMED]` until re-run on the integrated tree. One opinion polled three ways
-is one opinion. Never a reviewer from the builder's own lane. No polling — background the work and wait for its
-notification. Honour `~/.claude/HARD_STOP` and `TAO_MAX_COST_USD`; narrow the bench before breaching either, never dropping a mandatory seat.
+Harnesses (`references/harnesses.md`): repeat job → a piloted `.claude/workflows/` script · new capability → `forge` · "beat X" → `gauntlet-loop` · overnight backlog → `shipyard` · stuck `/goal` → `goal-circuit-breaker`.
+Rules: a sub-agent's green is `[UNCONFIRMED]` until re-run on the integrated tree; one opinion polled three ways is one opinion; never a
+reviewer from the builder's own lane; no polling. Honour `~/.claude/HARD_STOP` and `TAO_MAX_COST_USD`; narrow the bench before breaching either, never dropping a mandatory seat.
 
 ## 4. Unite-Group North Star
 

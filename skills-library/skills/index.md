@@ -15,6 +15,7 @@ Read on demand when selecting a workflow; keep routing descriptions concise. Int
 | before any mutation-capable project work · before claiming done, fixed, deployed or complete · "donectl" / Done contract | `done-harness` |
 | "what's in my email" / "clean up my inbox" / "anything I need to answer" / the scheduled mail-overseer task | `mail-overseer` |
 | "run the goal loop" / "Run the Nexus goal loop" / "keep going on the Nexus goal" / "what is the next gap" / "rehearse the whole client journey" · keep building toward a registered goal (Nexus client portal) | `goal-loop` |
+| "run the proving ground" / "simulate customers" / "open the Simulation Lab" / "what should we test next" / "is it proven" · prove a product on the real commit and rank what to fix or prove next | `proving-ground` |
 | "/gatehouse" / "run this under Gatehouse" / unattended, overnight or multi-session build or fix that needs a ledger, baton, receipts and one status page | `gatehouse` (under `done-harness` and `pr-release-gate`) |
 | "tests pass" / "it's green" / "verified" / "done" / "fixed" / "shipped" — before marking anything passing | `proof-discipline` |
 | start of ANY task on Phill's machines · "claim before work" / hand off with a result and a lesson | `source-of-truth` |

@@ -550,14 +550,14 @@
 {"id": 549, "text": "verify the merge checks are actually required, not just decorative", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 550, "text": "our background tunnel keeps dying quietly, can you check the setup", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 551, "text": "sanity check the deployment config before we ship this", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 552, "text": "the dependency check in our CI is failing and I don't know why", "expected": "curator-deployment-unknown", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 553, "text": "our web hosting build broke after we reorganized the folders", "expected": "curator-deployment-unknown", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 554, "text": "I can't merge this, something about required checks not matching", "expected": "curator-deployment-unknown", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 555, "text": "the tunnel that's supposed to run in the background keeps just... stopping", "expected": "curator-deployment-unknown", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 556, "text": "our hosting is looking in the wrong folder since we moved things around", "expected": "curator-deployment-unknown", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 557, "text": "GitHub won't let this PR through even though everything looks fine", "expected": "curator-deployment-unknown", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 558, "text": "that little background launcher on my Mac silently died again", "expected": "curator-deployment-unknown", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 559, "text": "figure out why the automated dependency scan is blocking us", "expected": "curator-deployment-unknown", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 552, "text": "the dependency check in our CI is failing and I don't know why", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 553, "text": "our web hosting build broke after we reorganized the folders", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 554, "text": "I can't merge this, something about required checks not matching", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 555, "text": "the tunnel that's supposed to run in the background keeps just... stopping", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 556, "text": "our hosting is looking in the wrong folder since we moved things around", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 557, "text": "GitHub won't let this PR through even though everything looks fine", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 558, "text": "that little background launcher on my Mac silently died again", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 559, "text": "figure out why the automated dependency scan is blocking us", "expected": "curator-deployment", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 560, "text": "the recurring job I set up isn't picking up the right settings", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "heldout"}
 {"id": 561, "text": "why does the scheduled task say it's healthy when it clearly isn't running", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "heldout"}
 {"id": 562, "text": "set up a task that runs on its own schedule and actually works this time", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "heldout"}
@@ -606,14 +606,14 @@
 {"id": 605, "text": "can you make sure our automated check isn't just rubber-stamping everything as fine", "expected": "dead-checks", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 606, "text": "so the monitoring says all good but customers are still complaining, what gives", "expected": "dead-checks", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 607, "text": "before you build a new test for this, prove to me it would actually catch the problem if it happened", "expected": "dead-checks", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 608, "text": "need the next Decision Room episode written and rendered, make it look expensive", "expected": "decision-room-production", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 609, "text": "can you put together another one of those water damage story episodes for RestoreAssist", "expected": "decision-room-production", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 610, "text": "let's do the next cinematic episode - same premium look as last time please", "expected": "decision-room-production", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 611, "text": "make me a new dramatized case-study video, the kind with the cold open and the tension build", "expected": "decision-room-production", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 612, "text": "time for episode 4, keep the same color grading and pacing as the others", "expected": "decision-room-production", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 613, "text": "I need that story-driven restoration video series to get its next installment", "expected": "decision-room-production", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 614, "text": "build out the next scripted mini-episode for the RA story series with real screenshots", "expected": "decision-room-production", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 615, "text": "another one of those short dramatic story videos we use for RestoreAssist marketing", "expected": "decision-room-production", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 608, "text": "need the next Decision Room episode written and rendered, make it look expensive", "expected": "video-director", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 609, "text": "can you put together another one of those water damage story episodes for RestoreAssist", "expected": "video-director", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 610, "text": "let's do the next cinematic episode - same premium look as last time please", "expected": "video-director", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 611, "text": "make me a new dramatized case-study video, the kind with the cold open and the tension build", "expected": "video-director", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 612, "text": "time for episode 4, keep the same color grading and pacing as the others", "expected": "video-director", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 613, "text": "I need that story-driven restoration video series to get its next installment", "expected": "video-director", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 614, "text": "build out the next scripted mini-episode for the RA story series with real screenshots", "expected": "video-director", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 615, "text": "another one of those short dramatic story videos we use for RestoreAssist marketing", "expected": "video-director", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 616, "text": "I want the real deep dive on this, not a surface search - keep digging until you've actually got something solid", "expected": "deep-loop", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 617, "text": "go find everything there is to know about this and don't stop after one pass", "expected": "deep-loop", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 618, "text": "can you set up something that keeps researching this topic and pings me only when something actually changes", "expected": "deep-loop", "home": "library", "kind": "paraphrase", "split": "tune"}
@@ -1198,14 +1198,14 @@
 {"id": 1197, "text": "assess how independent our agents really are and where that's risky versus valuable", "expected": "leverage-audit", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
 {"id": 1198, "text": "where should we loosen the leash on the automation and where should we keep it tight", "expected": "leverage-audit", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
 {"id": 1199, "text": "run the numbers on agent autonomy, tell me the best places to push for more", "expected": "leverage-audit", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
-{"id": 1200, "text": "go pull up the board and see what's assigned to me today", "expected": "linear-computer-use", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1201, "text": "can you just go through my task list and start knocking things off", "expected": "linear-computer-use", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1202, "text": "there's stuff sitting in my queue nobody's touched, go handle it", "expected": "linear-computer-use", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1203, "text": "open the board, grab whatever's next in line, and get moving on it", "expected": "linear-computer-use", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1204, "text": "I haven't looked at my tickets in days, go check what's there and do it", "expected": "linear-computer-use", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1205, "text": "pick up the next thing waiting on me and just run with it", "expected": "linear-computer-use", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1206, "text": "hey can you log in and work through whatever's been assigned to me this week", "expected": "linear-computer-use", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1207, "text": "go see what the team put on my plate and start knocking it out one by one", "expected": "linear-computer-use", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1200, "text": "go pull up the board and see what's assigned to me today", "expected": "pm-core", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1201, "text": "can you just go through my task list and start knocking things off", "expected": "pm-core", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1202, "text": "there's stuff sitting in my queue nobody's touched, go handle it", "expected": "pm-core", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1203, "text": "open the board, grab whatever's next in line, and get moving on it", "expected": "pm-core", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1204, "text": "I haven't looked at my tickets in days, go check what's there and do it", "expected": "pm-core", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1205, "text": "pick up the next thing waiting on me and just run with it", "expected": "pm-core", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1206, "text": "hey can you log in and work through whatever's been assigned to me this week", "expected": "pm-core", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1207, "text": "go see what the team put on my plate and start knocking it out one by one", "expected": "pm-core", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 1208, "text": "take everything we found in that review and turn it into tickets", "expected": "linear-sync", "home": "library", "kind": "paraphrase", "split": "heldout"}
 {"id": 1209, "text": "get all these bugs we just found into the tracker please", "expected": "linear-sync", "home": "library", "kind": "paraphrase", "split": "heldout"}
 {"id": 1210, "text": "don't just tell me the problems, file them somewhere so they get fixed", "expected": "linear-sync", "home": "library", "kind": "paraphrase", "split": "heldout"}
@@ -1390,14 +1390,14 @@
 {"id": 1389, "text": "tell me the next thing to tackle based on what's on our plate", "expected": "next", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 1390, "text": "that's done, check the board and tell me what's up next", "expected": "next", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 1391, "text": "wrapped that task, what's the next priority", "expected": "next", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1392, "text": "our images feel slow and I heard that hurts search rankings, can you sort that", "expected": "nextjs-image-seo", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1393, "text": "make sure our logo and icons aren't going to tank our google score", "expected": "nextjs-image-seo", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1394, "text": "check if our pictures are set up right for search engines", "expected": "nextjs-image-seo", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1395, "text": "our homepage image takes forever to load, can you fix that properly", "expected": "nextjs-image-seo", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1396, "text": "clean up the icons and logos so they're not slowing down the site", "expected": "nextjs-image-seo", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1397, "text": "want our images optimized so google doesn't penalize us", "expected": "nextjs-image-seo", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1398, "text": "the big photo at the top of the page loads slow, sort that out", "expected": "nextjs-image-seo", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1399, "text": "make our pictures lighter and more search friendly across the site", "expected": "nextjs-image-seo", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1392, "text": "our images feel slow and I heard that hurts search rankings, can you sort that", "expected": "seo-images", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1393, "text": "make sure our logo and icons aren't going to tank our google score", "expected": "seo-images", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1394, "text": "check if our pictures are set up right for search engines", "expected": "seo-images", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1395, "text": "our homepage image takes forever to load, can you fix that properly", "expected": "seo-images", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1396, "text": "clean up the icons and logos so they're not slowing down the site", "expected": "seo-images", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1397, "text": "want our images optimized so google doesn't penalize us", "expected": "seo-images", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1398, "text": "the big photo at the top of the page loads slow, sort that out", "expected": "seo-images", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1399, "text": "make our pictures lighter and more search friendly across the site", "expected": "seo-images", "home": "library", "kind": "paraphrase", "split": "heldout"}
 {"id": 1400, "text": "figure this whole thing out for me end to end and just tell me what to do", "expected": "nexus", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
 {"id": 1401, "text": "I've got a goal but no idea how to get there, work it all out and give me the plan", "expected": "nexus", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
 {"id": 1402, "text": "throw everything we've got at solving this problem properly, then tell me in plain english", "expected": "nexus", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
@@ -1502,14 +1502,14 @@
 {"id": 1501, "text": "which of these branches is actually launch-ready, go with that one", "expected": "northstar-shipit", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
 {"id": 1502, "text": "quit polishing everything and just get me to launch", "expected": "northstar-shipit", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
 {"id": 1503, "text": "tidy up the mess and push the winner out", "expected": "northstar-shipit", "home": "pi-dev-ops", "kind": "paraphrase", "split": "tune"}
-{"id": 1504, "text": "slap our branded look onto that video Google made", "expected": "notebooklm-overlay", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1505, "text": "can you make that daily briefing video look like ours instead of generic", "expected": "notebooklm-overlay", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1506, "text": "put our house style on top of this audio overview render", "expected": "notebooklm-overlay", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1507, "text": "make this NotebookLM video actually look like it's ours", "expected": "notebooklm-overlay", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1508, "text": "add our editorial touch to that video before we send it out", "expected": "notebooklm-overlay", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1509, "text": "dress up this auto-generated video with our brand style", "expected": "notebooklm-overlay", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1510, "text": "that overview video needs our visual identity slapped on it", "expected": "notebooklm-overlay", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1511, "text": "finish off this generated video with our usual overlay treatment", "expected": "notebooklm-overlay", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1504, "text": "slap our branded look onto that video Google made", "expected": "video-editor", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1505, "text": "can you make that daily briefing video look like ours instead of generic", "expected": "video-editor", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1506, "text": "put our house style on top of this audio overview render", "expected": "video-editor", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1507, "text": "make this NotebookLM video actually look like it's ours", "expected": "video-editor", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1508, "text": "add our editorial touch to that video before we send it out", "expected": "video-editor", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1509, "text": "dress up this auto-generated video with our brand style", "expected": "video-editor", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1510, "text": "that overview video needs our visual identity slapped on it", "expected": "video-editor", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 1511, "text": "finish off this generated video with our usual overlay treatment", "expected": "video-editor", "home": "library", "kind": "paraphrase", "split": "heldout"}
 {"id": 1512, "text": "before we ship this, get someone tough to poke holes in it", "expected": "opus-adversary", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 1513, "text": "can you have a different brain rip apart what I just built", "expected": "opus-adversary", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 1514, "text": "stress test this change like you're trying to break it", "expected": "opus-adversary", "home": "library", "kind": "paraphrase", "split": "tune"}
@@ -1950,14 +1950,14 @@
 {"id": 1949, "text": "The RestoreAssist mobile app needs its store submission sorted, certs and all", "expected": "restoreassist-app-store-phase", "home": "library", "kind": "paraphrase", "split": "heldout"}
 {"id": 1950, "text": "Walk through whatever's needed to get RestoreAssist approved on Play Store and App Store", "expected": "restoreassist-app-store-phase", "home": "library", "kind": "paraphrase", "split": "heldout"}
 {"id": 1951, "text": "We're behind on the mobile release, get RestoreAssist through store submission this week", "expected": "restoreassist-app-store-phase", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 1952, "text": "The RestoreAssist cron job that's supposed to run nightly isn't firing, can you fix it", "expected": "restoreassist-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1953, "text": "Set up a scheduled job for RestoreAssist that runs every morning and hits our endpoint", "expected": "restoreassist-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1954, "text": "One of our recurring RestoreAssist jobs on the scheduler is broken, sort it out", "expected": "restoreassist-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1955, "text": "Need a new recurring task wired up for RestoreAssist, runs on a timer", "expected": "restoreassist-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1956, "text": "Can you check why the RestoreAssist automated job hasn't triggered in days", "expected": "restoreassist-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1957, "text": "Add a scheduled task for RestoreAssist that calls our API every hour", "expected": "restoreassist-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1958, "text": "The timed job for RestoreAssist keeps failing silently, go debug the schedule setup", "expected": "restoreassist-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 1959, "text": "Edit the recurring RestoreAssist task so it runs at a different time each day", "expected": "restoreassist-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1952, "text": "The RestoreAssist cron job that's supposed to run nightly isn't firing, can you fix it", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1953, "text": "Set up a scheduled job for RestoreAssist that runs every morning and hits our endpoint", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1954, "text": "One of our recurring RestoreAssist jobs on the scheduler is broken, sort it out", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1955, "text": "Need a new recurring task wired up for RestoreAssist, runs on a timer", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1956, "text": "Can you check why the RestoreAssist automated job hasn't triggered in days", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1957, "text": "Add a scheduled task for RestoreAssist that calls our API every hour", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1958, "text": "The timed job for RestoreAssist keeps failing silently, go debug the schedule setup", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 1959, "text": "Edit the recurring RestoreAssist task so it runs at a different time each day", "expected": "curator-scheduled-tasks", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 1960, "text": "Pick up where we left off, I don't remember what state things were in", "expected": "resume", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 1961, "text": "My session got cut off, can you restore whatever progress was saved", "expected": "resume", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 1962, "text": "Bring back the last known state of this work, I need to continue from there", "expected": "resume", "home": "library", "kind": "paraphrase", "split": "tune"}
@@ -2086,14 +2086,14 @@
 {"id": 2085, "text": "did that link building campaign actually help or did it bring junk sites", "expected": "seo-backlinks", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2086, "text": "check if we're over-using the same anchor text everywhere, that got flagged once", "expected": "seo-backlinks", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2087, "text": "give me an authority score and the top sites vouching for us", "expected": "seo-backlinks", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2088, "text": "put our site next to our biggest rival and tell me who's winning", "expected": "seo-compare", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2089, "text": "compare us against that other company's website across everything that matters", "expected": "seo-compare", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2090, "text": "I keep losing customers to a competitor, see how our sites stack up", "expected": "seo-compare", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2091, "text": "side by side, who has the stronger search position, us or them", "expected": "seo-compare", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2092, "text": "check what keywords we share with a competitor and who ranks better", "expected": "seo-compare", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2093, "text": "before we pitch this client, see how their site compares to their top rival", "expected": "seo-compare", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2094, "text": "give me a verdict on which of these two domains is doing better in search", "expected": "seo-compare", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2095, "text": "I want a head to head breakdown of traffic, links, and rankings between two sites", "expected": "seo-compare", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 2088, "text": "put our site next to our biggest rival and tell me who's winning", "expected": "seo-competitors", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 2089, "text": "compare us against that other company's website across everything that matters", "expected": "seo-competitors", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 2090, "text": "I keep losing customers to a competitor, see how our sites stack up", "expected": "seo-competitors", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 2091, "text": "side by side, who has the stronger search position, us or them", "expected": "seo-competitors", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 2092, "text": "check what keywords we share with a competitor and who ranks better", "expected": "seo-competitors", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 2093, "text": "before we pitch this client, see how their site compares to their top rival", "expected": "seo-competitors", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 2094, "text": "give me a verdict on which of these two domains is doing better in search", "expected": "seo-competitors", "home": "library", "kind": "paraphrase", "split": "tune"}
+{"id": 2095, "text": "I want a head to head breakdown of traffic, links, and rankings between two sites", "expected": "seo-competitors", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2096, "text": "make a page comparing us to our biggest rival that people can find on google", "expected": "seo-competitor-pages", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2097, "text": "build one of those 'us vs them' pages people love to click on", "expected": "seo-competitor-pages", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2098, "text": "create an alternatives page for people looking to switch away from a competitor", "expected": "seo-competitor-pages", "home": "library", "kind": "paraphrase", "split": "tune"}
@@ -2118,14 +2118,14 @@
 {"id": 2117, "text": "I want to know where to focus our writing team's time for the best return", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2118, "text": "check if our content actually covers our space well or if it's shallow", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2119, "text": "give me a ranked list of content ideas that would move the needle most", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "tune"}
-{"id": 2120, "text": "what are competitors writing about that we haven't touched at all", "expected": "seo-content-gap", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 2121, "text": "find the topics rivals rank for that we're completely missing", "expected": "seo-content-gap", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 2122, "text": "show me the easiest wins where competitors beat us but we could catch up", "expected": "seo-content-gap", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 2123, "text": "I want a list of article ideas based on what's working for everyone else", "expected": "seo-content-gap", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 2124, "text": "compare our content to three competitors and tell me what we're leaving on the table", "expected": "seo-content-gap", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 2125, "text": "which searches are multiple competitors ranking for that we ignore", "expected": "seo-content-gap", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 2126, "text": "find the highest traffic topics we don't have any pages for yet", "expected": "seo-content-gap", "home": "library", "kind": "paraphrase", "split": "heldout"}
-{"id": 2127, "text": "give me opportunities sorted by how much search volume we're missing out on", "expected": "seo-content-gap", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 2120, "text": "what are competitors writing about that we haven't touched at all", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 2121, "text": "find the topics rivals rank for that we're completely missing", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 2122, "text": "show me the easiest wins where competitors beat us but we could catch up", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 2123, "text": "I want a list of article ideas based on what's working for everyone else", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 2124, "text": "compare our content to three competitors and tell me what we're leaving on the table", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 2125, "text": "which searches are multiple competitors ranking for that we ignore", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 2126, "text": "find the highest traffic topics we don't have any pages for yet", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "heldout"}
+{"id": 2127, "text": "give me opportunities sorted by how much search volume we're missing out on", "expected": "seo-content", "home": "library", "kind": "paraphrase", "split": "heldout"}
 {"id": 2128, "text": "check if our business listing is set up right on google maps", "expected": "seo-gbp-audit", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2129, "text": "we never show up in the map results, is our listing category wrong", "expected": "seo-gbp-audit", "home": "library", "kind": "paraphrase", "split": "tune"}
 {"id": 2130, "text": "audit our google business page and tell me what's costing us local customers", "expected": "seo-gbp-audit", "home": "library", "kind": "paraphrase", "split": "tune"}

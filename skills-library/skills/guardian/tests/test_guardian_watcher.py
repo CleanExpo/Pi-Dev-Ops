@@ -10,6 +10,10 @@ sys.dont_write_bytecode = True
 _n = [0]
 PAGES = {}   # path -> (status, body); anything absent is 200 with a stripe link
 SRV = []
+# UNI-3661: how long anything may take before it counts as hung. Never a verdict: a busy machine can
+# take many seconds to start a stand-in, and that must not turn a correct watcher red. Only the two
+# timeout tests, whose stand-ins really hang (for this long), give the watcher a short limit.
+HANG_GUARD_S = 120
 
 GH_STUB = """import json, os, sys, time
 a = sys.argv[1:]
@@ -20,7 +24,7 @@ mode = os.environ.get("GH_STUB_MODE", "ok")
 if mode == "exit1":
     sys.stderr.write("gh: authentication required\\nrun gh auth login\\n"); sys.exit(1)
 if mode == "hang":
-    time.sleep(30)
+    time.sleep(float(os.environ["GH_STUB_HANG_S"]))
 if mode == "garbage":
     print("<html>not json</html>"); sys.exit(0)
 repo = a[a.index("--repo") + 1] if "--repo" in a else a[a.index("-R") + 1]
@@ -55,9 +59,19 @@ def dead_port():
     return "http://127.0.0.1:%d" % p
 
 
+class Silent(H):
+    def do_GET(self):
+        # Answers only after the hang, with a good page: a watcher that never gives up then reads OK
+        # and the test fails, instead of waiting for ever.
+        if not self.server.test_over.wait(HANG_GUARD_S):
+            super().do_GET()
+
+
 def silent_server():
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(5)
-    return s, "http://127.0.0.1:%d" % s.getsockname()[1]
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Silent)
+    s.test_over = threading.Event()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s, "http://127.0.0.1:%d" % s.server_address[1]
 
 
 def load(tmp, **over):
@@ -74,10 +88,10 @@ def load(tmp, **over):
         os.chmod(stub, 0o755)
     env = {"HOME": os.path.join(tmp, "home"), "GUARDIAN_OPS": ops, "GUARDIAN_GH": stub,
            "GUARDIAN_HEARTBEAT": os.path.join(tmp, "hb"), "GUARDIAN_STATE": os.path.join(tmp, "gstate.json"),
-           "GUARDIAN_HTTP_TIMEOUT": "2", "GUARDIAN_GH_TIMEOUT": "5",
+           "GUARDIAN_HTTP_TIMEOUT": str(HANG_GUARD_S), "GUARDIAN_GH_TIMEOUT": str(HANG_GUARD_S),
            "GUARDIAN_UG_BASE": server() + "/ug", "GUARDIAN_SYNTHEX_BASE": server() + "/sx",
            "GUARDIAN_REPOS": "CleanExpo/Unite-Group,CleanExpo/Synthex", "GH_STUB_MODE": "ok",
-           "GH_STUB_LOG": os.path.join(tmp, "gh.log")}
+           "GH_STUB_HANG_S": str(HANG_GUARD_S), "GH_STUB_LOG": os.path.join(tmp, "gh.log")}
     env.update({k: str(v) for k, v in over.items()})
     os.environ.update(env)
     _n[0] += 1
@@ -88,8 +102,20 @@ def load(tmp, **over):
     return mod
 
 
+class Rows(dict):
+    """The board rows by id. A missing row fails the test with every row in the message, so the log
+    names the cause (UNI-3661: the CI log kept only the missing id)."""
+    def __missing__(self, jid):
+        raise AssertionError("no row %s; all rows: %s" % (jid, dict(self)))
+
+
 def rows(tmp):
-    return {j["id"]: j for j in json.load(open(os.path.join(tmp, "ops", "jobs.json")))["jobs"]}
+    return Rows((j["id"], j) for j in json.load(open(os.path.join(tmp, "ops", "jobs.json")))["jobs"])
+
+
+def test_the_default_limits_are_hang_guards(tmp):
+    mod = load(tmp)
+    assert min(mod.GH_TIMEOUT, mod.HTTP_TIMEOUT) >= 60, (mod.GH_TIMEOUT, mod.HTTP_TIMEOUT)
 
 
 def test_all_ok_raises_nothing_and_writes_heartbeat(tmp):
@@ -160,9 +186,10 @@ def test_timeout_is_unknown(tmp):
         mod = load(tmp, GUARDIAN_UG_BASE=base, GUARDIAN_HTTP_TIMEOUT="1")
         mod.main()
     finally:
-        s.close()
+        s.test_over.set(); s.shutdown(); s.server_close()
     r = rows(tmp)["W-SITE-UG"]
-    assert r["check_state"] == "UNKNOWN" and base in r["blocker"], r
+    assert r["check_state"] == "UNKNOWN", r
+    assert base + "/ could not be checked" in r["blocker"] and "timed out" in r["blocker"], r
 
 
 def test_unknown_after_fail_keeps_the_fail_row(tmp):
@@ -304,7 +331,7 @@ def test_gh_timeout_is_unknown(tmp):
     PAGES.clear()
     load(tmp, GH_STUB_MODE="hang", GUARDIAN_GH_TIMEOUT="1").main()
     unk = [j for j in rows(tmp).values() if j["id"].startswith("W-PR")]
-    assert unk and all(j["check_state"] == "UNKNOWN" and "timed out" in j["blocker"] for j in unk), rows(tmp)
+    assert unk and all(j["check_state"] == "UNKNOWN" and "gh timed out after 1s" in j["blocker"] for j in unk), rows(tmp)
 
 
 def test_gh_unparsable_output_is_unknown(tmp):

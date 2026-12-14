@@ -38,16 +38,23 @@ import tempfile
 import time
 import uuid
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "hooks", "lib"))
+import hook_entry  # noqa: E402  the one home rule (UNI-3643)
+
 MARKER = "skill-usage-telemetry"
 EVENTS = ("PostToolUse", "PostToolUseFailure", "SessionStart")
 MATCHERS = {"PostToolUse": "Skill", "PostToolUseFailure": "Skill", "SessionStart": None}
 HOOK_REL = os.path.join("skills", "skill-selector", "hooks", "skill_usage.mjs")
 TIMEOUT_S = 2
 LIVE_LIMIT_S = 90
+# One probe is a node start and one log line. This limit only has to end a hook that never will:
+# a loaded runner has taken more than 10 s over a healthy one (UNI-3769). Every run_hook caller
+# reports subprocess.TimeoutExpired as its own refusal or failure.
+PROBE_LIMIT_S = 60
 
 
 def home():
-    return os.environ.get("HOME") or os.path.expanduser("~")
+    return str(hook_entry.home())  # read at each call: a test may move the home after import
 
 
 def claude_dir():
@@ -195,7 +202,7 @@ def print_hook_diff(before, after):
 def run_hook(hook, event, session_id):
     payload = json.dumps({"hook_event_name": event, "session_id": session_id, "cwd": home()})
     node = shutil.which("node") or "node"
-    r = subprocess.run([node, hook], input=payload, text=True, capture_output=True, timeout=10,
+    r = subprocess.run([node, hook], input=payload, text=True, capture_output=True, timeout=PROBE_LIMIT_S,
                        env={"HOME": home(), "PATH": os.environ.get("PATH", "")})
     return r.returncode == 0
 
@@ -241,7 +248,12 @@ def cmd_apply(hook, before_replace=None):
             return 0
         return record_install(hook)
     probe_id = f"install-probe-{uuid.uuid4().hex[:12]}"
-    if not run_hook(hook, "InstallProbe", probe_id) or not any(
+    try:
+        ran = run_hook(hook, "InstallProbe", probe_id)
+    except subprocess.TimeoutExpired:
+        print(f"refused: dry probe did not finish within {PROBE_LIMIT_S} s; nothing written", file=sys.stderr)
+        return 2
+    if not ran or not any(
             r.get("event") == "install_probe" and r.get("session_id") == probe_id for r in log_records()):
         print("refused: dry probe did not append an install_probe line", file=sys.stderr)
         return 2
@@ -258,7 +270,12 @@ def cmd_apply(hook, before_replace=None):
 
 def record_install(hook):
     """Append the `installed` event and prove it landed; a missing record is a failed install."""
-    run_hook(hook, "Installed", f"installed-{uuid.uuid4().hex[:12]}")
+    try:
+        run_hook(hook, "Installed", f"installed-{uuid.uuid4().hex[:12]}")
+    except subprocess.TimeoutExpired:
+        print("failed: hook entries are in settings.json but the installed-event probe did not finish "
+              f"within {PROBE_LIMIT_S} s; run --apply again", file=sys.stderr)
+        return 2
     if not install_recorded(hook)[1]:
         print("failed: settings written but no installed event was recorded", file=sys.stderr)
         return 2
@@ -342,7 +359,11 @@ def cmd_check_live(hook):
     if not isinstance(sid, str):
         print("cannot run: no session id in the canary output", file=sys.stderr)
         return 2
-    run_hook(hook, "InstallProbe", sid)
+    try:
+        run_hook(hook, "InstallProbe", sid)
+    except subprocess.TimeoutExpired:
+        print(f"cannot run: hook probe did not finish within {PROBE_LIMIT_S} s", file=sys.stderr)
+        return 2
     seen = any(x.get("event") == "session" and x.get("session_id") == sid for x in log_records())
     print("live canary seen" if seen else "live canary NOT seen")
     return 0 if seen else 1
