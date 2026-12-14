@@ -59,20 +59,23 @@ def test_a_run_silent_from_the_start_is_killed_with_142() -> None:
     assert b"STALLED" in sink.getvalue()
 
 
-SLOW_TESTS = "import time\n\n" + "".join(f"def test_{i}():\n    time.sleep(0.4)\n\n" for i in range(16))
+SLOW_TESTS = "import time\n\n" + "".join(f"def test_{i}():\n    time.sleep(1.1)\n\n" for i in range(16))
 
 
 def test_real_pytest_q_dots_arrive_through_the_pipe_and_keep_a_slow_run_alive(tmp_path: Path) -> None:
-    # A real `pytest -q`, not a fake: sixteen 0.4 s tests take over 6 s, twice a 3 s stall
+    # A real `pytest -q`, not a fake: sixteen 1.1 s tests take over 16 s, twice an 8 s stall
     # limit, so the run survives only if each dot reaches the watchdog as its test finishes.
+    # The limit is 8 s, not 3 s: starting Python and importing pytest prints nothing, and in
+    # a loaded full-suite run that silence alone passed 3 s and the run was killed before
+    # its first test (RA-9121 gate, 15/12/2026). A dot still arrives every 1.1 s.
     (tmp_path / "test_slow.py").write_text(SLOW_TESTS)
     sink = io.BytesIO()
     start = time.monotonic()
     cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(tmp_path),
            "-c", os.devnull, str(tmp_path / "test_slow.py")]
-    rc = watchdog().run(cmd, stall_s=3, sink=sink)
+    rc = watchdog().run(cmd, stall_s=8, sink=sink)
     assert rc == 0, sink.getvalue().decode(errors="replace")
-    assert time.monotonic() - start > 6.0
+    assert time.monotonic() - start > 16.0
     assert b"16 passed" in sink.getvalue() and b"STALLED" not in sink.getvalue()
 
 

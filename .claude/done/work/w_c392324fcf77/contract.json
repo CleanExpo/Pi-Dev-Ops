@@ -1,0 +1,40 @@
+{
+  "schema": "done/1",
+  "work_id": "w_c392324fcf77",
+  "version": 1,
+  "supersedes": null,
+  "goal": "RA-9133: the stall-watchdog real-pytest test passes under CPU load and still fails when progress stops resetting the clock",
+  "created_at_utc": "2026-12-14T19:55:16Z",
+  "identity_key": "fix/stall-watchdog-flake@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/pi-watchdog-flake",
+  "baseline_observed": {
+    "head": "0c48cb595fef8a1748ca924f9149bac9553dbda4",
+    "branch": "fix/stall-watchdog-flake",
+    "dirty_count": 1
+  },
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "The real-pytest watchdog test passes three times beside 12 busy CPU loops",
+      "recipe": "python3 .claude/done/work/w_c392324fcf77/checks.py loaded",
+      "timeout": 600
+    },
+    {
+      "id": "C2",
+      "text": "With progress no longer resetting the stall clock (mutant in a copy), the test fails",
+      "recipe": "python3 .claude/done/work/w_c392324fcf77/checks.py mutant",
+      "timeout": 300
+    },
+    {
+      "id": "C3",
+      "text": "Both stall-watchdog test files pass",
+      "recipe": "python3 .claude/done/work/w_c392324fcf77/checks.py suite",
+      "timeout": 600
+    },
+    {
+      "id": "C4",
+      "text": "Only the watchdog test file and this finish line differ from main",
+      "recipe": "python3 .claude/done/work/w_c392324fcf77/checks.py scope",
+      "timeout": 120
+    }
+  ]
+}
