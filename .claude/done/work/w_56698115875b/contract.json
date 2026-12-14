@@ -1,0 +1,34 @@
+{
+  "schema": "done/1",
+  "work_id": "w_56698115875b",
+  "version": 1,
+  "supersedes": null,
+  "goal": "UNI-4024: routing corpus labels only live skills; skills-library copy synced to 086feeca",
+  "created_at_utc": "2026-12-14T23:36:42Z",
+  "identity_key": "fix/routing-corpus-retired-skills@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/pdo-routing-corpus",
+  "baseline_observed": {
+    "head": "c6c427aa16745196b56722845448d4f28db8eab0",
+    "branch": "fix/routing-corpus-retired-skills",
+    "dirty_count": 0
+  },
+  "criteria": [
+    {
+      "id": "routing-offline",
+      "text": "evals/test_skill_routing_offline.py passes (labels exist, shortlist floors hold)",
+      "recipe": "/Users/phillmcgurk/Pi-Dev-Ops/.venv/bin/python -m pytest -q -p no:cacheprovider evals/test_skill_routing_offline.py",
+      "timeout": 600
+    },
+    {
+      "id": "sync-suites",
+      "text": "skills-library sync, extras, routing-modes/rows and Jev spend census suites pass",
+      "recipe": "/Users/phillmcgurk/Pi-Dev-Ops/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_skills_library_sync.py tests/test_skills_library_sync_extras.py tests/test_skill_routing_modes.py tests/test_skill_routing_rows.py tests/test_jev_spend_census.py",
+      "timeout": 600
+    },
+    {
+      "id": "sync-check",
+      "text": "scripts/sync_skills_library.py check reports the copy clean against the pinned commit",
+      "recipe": "/Users/phillmcgurk/Pi-Dev-Ops/.venv/bin/python scripts/sync_skills_library.py check",
+      "timeout": 300
+    }
+  ]
+}
