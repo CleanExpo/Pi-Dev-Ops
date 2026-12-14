@@ -12,12 +12,15 @@ Exactly once, in two parts:
 - Earlier filings. Before an idea's first reserved id, the whole Linear workspace is
   searched for the footer every filing of this idea has carried, old code included.
   The old code could create a ticket and crash before saving anything, so the stored
-  packet alone can never prove there is no earlier job. Found in the bound project:
-  linked. Found elsewhere: refused with its identifier. Search unanswered: no create.
+  packet alone can never prove there is no earlier job. Text is not identity: a
+  description can be edited or copied, so a footer match never links and never
+  creates. It stops filing and names the issue for Phill to check in Linear. Search
+  unanswered: no create.
 - Lost replies. The packet then reserves a UUID (``linear_issue_uuid``) and saves it
   before any create. Each attempt asks Linear for that id first and creates only when
   Linear says it does not exist, sending the same id. Linear refuses a second issue
-  with one id, so a lost reply can never become two jobs.
+  with one id, so a lost reply can never become two jobs. Only this id links a
+  ticket, and a linked ticket reports the state Linear holds, never an assumed one.
 """
 from __future__ import annotations
 
@@ -33,9 +36,11 @@ _TITLE_MAX = 200
 
 
 def _failed(res: dict[str, Any]) -> str | None:
-    """A request that did not get an answer: the sanitised reason, else None."""
+    """A request that did not succeed: the sanitised reason, else None."""
     if res.get("error") == "no_api_key":
         return "linear_not_configured"
+    if res.get("error") == "create_failed":
+        return "linear_rejected"  # Linear answered and refused; it did not go missing
     if res.get("error"):
         return "linear_unreachable"
     return None
@@ -59,46 +64,55 @@ def _team_ids(gql: GqlFn, team_id: str) -> tuple[str | None, str | None, str | N
     return state, label, None
 
 
-def _marker(packet: dict[str, Any]) -> str:
-    return f"idea `{packet.get('idea_id')}`"
-
-
 def footer(packet: dict[str, Any]) -> str:
     """The last line of every filing of this idea, before and after RA-9121."""
-    return f"Filed by the idea pipeline on execute ({_marker(packet)})."
+    return f"Filed by the idea pipeline on execute (idea `{packet.get('idea_id')}`)."
 
 
-def _not_found(res: dict[str, Any]) -> bool:
-    return any("not found" in str(err.get("message", "")).lower()
-               for err in (res.get("errors") or []) if isinstance(err, dict))
+def _plain(text: str) -> str:
+    """A line as Linear may store it: markdown escapes and backticks dropped."""
+    return text.replace("\\", "").replace("`", "").strip()
+
+
+def _has_footer(description: str, line: str) -> bool:
+    """The footer as a line of its own anywhere: text added below it still counts."""
+    want = _plain(line)
+    return any(_plain(row) == want for row in description.splitlines())
 
 
 def _lookup(gql: GqlFn, uuid: str) -> dict[str, Any]:
     """The issue carrying the reserved id: ``{"found": issue}``, ``{"absent": True}``
-    or ``{"error": reason}`` when Linear could not say."""
+    or ``{"error": reason}`` when Linear could not say.
+
+    A filtered list, not ``issue(id:)``: a missing id is an empty list, so "absent"
+    never depends on how Linear words or codes a not-found error. Archived issues count.
+    """
     res = gql(
-        "query($id: String!) { issue(id: $id) { id identifier url project { id } } }",
+        "query($id: ID!) { issues(first: 1, includeArchived: true, filter: { id: { eq: $id } }) {"
+        " nodes { id identifier url project { id } state { name } } } }",
         {"id": uuid},
     )
     failure = _failed(res)
     if failure:
         return {"error": failure}
-    if _not_found(res):
-        return {"absent": True}
-    issue = (res.get("data") or {}).get("issue")
-    if res.get("errors") or not isinstance(issue, dict) or not issue.get("id"):
+    nodes = ((res.get("data") or {}).get("issues") or {}).get("nodes")
+    if res.get("errors") or not isinstance(nodes, list):
         return {"error": "lookup_failed"}
-    return {"found": issue}
+    hit = next((n for n in nodes if isinstance(n, dict) and n.get("id") == uuid), None)
+    return {"found": hit} if hit else {"absent": True}
 
 
 def _earlier(gql: GqlFn, packet: dict[str, Any]) -> dict[str, Any]:
-    """An earlier filing of this idea anywhere in the workspace (see module notes)."""
-    line = footer(packet)
+    """An earlier filing of this idea anywhere in the workspace (see module notes).
+
+    Searches for the bare idea id, which survives any markdown escaping, then keeps
+    descriptions that carry the footer as a line of their own.
+    """
     res = gql(
-        "query($marker: String!) { issues(first: 10, filter: {"
+        "query($marker: String!) { issues(first: 50, includeArchived: true, filter: {"
         " description: { contains: $marker } }) {"
-        " nodes { id identifier url description project { id } } } }",
-        {"marker": line},
+        " nodes { id identifier description } } }",
+        {"marker": str(packet.get("idea_id"))},
     )
     failure = _failed(res) or ("search_failed" if res.get("errors") else None)
     if failure:
@@ -106,16 +120,16 @@ def _earlier(gql: GqlFn, packet: dict[str, Any]) -> dict[str, Any]:
     nodes = ((res.get("data") or {}).get("issues") or {}).get("nodes")
     if not isinstance(nodes, list):
         return {"error": "search_failed"}
-    # Copied text is not a filing: the footer must be the description's own last line.
-    real = [n for n in nodes if str(n.get("description") or "").rstrip().endswith(line)]
-    return {"found": real[0]} if real else {"absent": True}
+    line = footer(packet)
+    hits = [n for n in nodes if isinstance(n, dict) and _has_footer(str(n.get("description") or ""), line)]
+    return {"found": hits} if hits else {"absent": True}
 
 
 def _linked(issue: dict[str, Any], project: dict[str, Any]) -> dict[str, Any]:
     if ((issue.get("project") or {}).get("id")) != project["linear_project_id"]:
         return {"error": "filed_in_other_project", "unconfirmed": False, "identifier": issue.get("identifier")}
     return {"id": issue.get("id"), "identifier": issue.get("identifier"), "url": issue.get("url"),
-            "status": "linked", "state": READY_STATUS_NAME}
+            "status": "linked", "state": (issue.get("state") or {}).get("name")}
 
 
 def file_go_ticket(packet: dict[str, Any], *, gql: GqlFn | None = None,
@@ -136,7 +150,8 @@ def file_go_ticket(packet: dict[str, Any], *, gql: GqlFn | None = None,
         if earlier.get("error"):
             return {"error": earlier["error"], "unconfirmed": False}
         if earlier.get("found"):
-            return _linked(earlier["found"], project)
+            names = ", ".join(str(n.get("identifier")) for n in earlier["found"])
+            return {"error": "earlier_filing_found", "unconfirmed": False, "identifier": names}
         packet["linear_issue_uuid"] = str(uuidlib.uuid4())
         persist(packet)
     seen = _lookup(client, str(packet["linear_issue_uuid"]))
@@ -176,6 +191,9 @@ def _create(client: GqlFn, packet: dict[str, Any], project: dict[str, Any], pers
     if out.get("error"):
         # The create may have committed before the reply was lost; the next attempt
         # asks Linear for the reserved id before sending anything again.
-        return {"error": _failed(out) or str(out["error"]), "unconfirmed": True}
+        return {"error": _failed(out) or "linear_unreachable", "unconfirmed": True}
+    if not out.get("id") or not out.get("identifier"):
+        # A success with no issue in it confirms nothing; keep the reserved id and retry.
+        return {"error": "create_unconfirmed", "unconfirmed": True}
     out["state"] = READY_STATUS_NAME
     return out

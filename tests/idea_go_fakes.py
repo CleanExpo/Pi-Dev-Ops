@@ -15,10 +15,11 @@ PDO = _ROWS["pi-dev-ops"]
 
 
 class FakeLinear:
-    """Linear double. ``lookup`` answers ``issue(id:)``: 'absent', 'found', 'error' or a callable."""
+    """Linear double. ``lookup`` answers the reserved-id lookup: 'absent', 'found', 'error' or a callable."""
 
-    def __init__(self, *, lookup="absent", create="ok", found_project=None, prior=None, search="ok"):
-        self.lookup, self.create, self.found_project = lookup, create, found_project
+    def __init__(self, *, lookup="absent", create="ok", found_project=None, prior=None, search="ok",
+                 state="Ready for Pi-Dev"):
+        self.lookup, self.create, self.found_project, self.state = lookup, create, found_project, state
         self.prior, self.search = prior or [], search
         self.creates: list[dict] = []
         self.lookups: list[str] = []
@@ -36,17 +37,22 @@ class FakeLinear:
                 raise RuntimeError("process died mid-request")
             if self.create == "lost":
                 return {"error": "request_failed", "exception": "TimeoutError"}
+            if self.create == "rejected":
+                return {"errors": [{"message": "Argument Validation Error"}]}
+            if self.create == "empty":
+                return {"data": {"issueCreate": {"success": True, "issue": None}}}
             return {"data": {"issueCreate": {"success": True, "issue": {
                 "id": variables["input"].get("id"), "identifier": "RA-9001", "title": "x", "url": "u"}}}}
-        if "issue(id" in query:
+        if "eq: $id" in query:
             self.lookups.append(variables.get("id"))
             mode = self.lookup(self) if callable(self.lookup) else self.lookup
             if mode == "absent":
-                return {"errors": [{"message": "Entity not found: Issue"}]}
+                return {"data": {"issues": {"nodes": []}}}
             if mode == "error":
                 return {"error": "request_failed", "exception": "URLError"}
-            return {"data": {"issue": {"id": variables.get("id"), "identifier": "RA-9001", "url": "u",
-                                       "project": {"id": self.found_project or UG["linear_project_id"]}}}}
+            return {"data": {"issues": {"nodes": [{
+                "id": variables.get("id"), "identifier": "RA-9001", "url": "u", "state": {"name": self.state},
+                "project": {"id": self.found_project or UG["linear_project_id"]}}]}}}
         if "issues(" in query:
             self.searches.append(variables)
             if self.search == "error":

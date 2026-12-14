@@ -89,7 +89,7 @@ async def post_dispose(body: DisposeBody) -> dict:
 
 
 @router.post("/go", dependencies=[Depends(require_auth)])
-async def post_go(body: GoBody) -> dict:
+def post_go(body: GoBody) -> dict:
     try:
         packet = authorize_go_for(_repo_root(), body.idea_id, body.project)
     except PipelineGateError as exc:
@@ -98,7 +98,7 @@ async def post_go(body: GoBody) -> dict:
 
 
 @router.post("/execute", dependencies=[Depends(require_auth)])
-async def post_execute(body: IdeaIdBody) -> dict:
+def post_execute(body: IdeaIdBody) -> dict:
     try:
         packet = try_execute_idea(_repo_root(), body.idea_id)
     except PipelineGateError as exc:

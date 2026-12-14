@@ -28,10 +28,19 @@ def normalize_verdict(word: str) -> str:
 def dispose(packet: dict[str, Any], word: str) -> dict[str, Any]:
     if packet.get("executed"):
         raise PipelineGateError("This idea already executed. It cannot be re-disposed.")
+    from .binding import is_held  # binding imports this module
+
     if packet.get("linear_issue_uuid") or packet.get("linear_ticket"):
         ticket = (packet.get("linear_ticket") or {}).get("identifier") or "a reserved Linear job"
         raise PipelineGateError(
             f"This idea was already sent to Linear ({ticket}). Change or close the job there."
+        )
+    # RA-9121: one freeze rule. Once GO is on record (or an old attempt ran), only
+    # filing changes the packet, so a stale decision from another screen cannot undo it.
+    if is_held(packet) or packet.get("execution_requested") or packet.get("linear_ticket_error"):
+        raise PipelineGateError(
+            "GO is already on record for this idea. It cannot be re-decided here; "
+            "if it should not run, close its job in Linear once filed."
         )
     verdict = normalize_verdict(word)
     updated = dict(packet)

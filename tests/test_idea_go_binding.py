@@ -114,11 +114,13 @@ def test_dispose_is_refused_once_a_linear_id_is_reserved(tmp_path):
         dispose_idea(tmp_path, idea, "KILL")
 
 
-def test_dispose_before_filing_clears_project_and_go_together(tmp_path):
+def test_a_go_on_record_cannot_be_re_decided_by_a_stale_screen(tmp_path):
     idea = _promoted(tmp_path)
     authorize_go_for(tmp_path, idea, "unite-group")
-    parked = dispose_idea(tmp_path, idea, "PARK")
-    assert parked["go_at"] is None and parked.get("project") is None
+    with pytest.raises(PipelineGateError, match="already on record"):
+        dispose_idea(tmp_path, idea, "PARK")
+    kept = read_packet(default_store_dir(tmp_path), idea)
+    assert kept["go_at"] and kept["project"]["id"] == "unite-group" and kept["verdict"] == "PROMOTE"
 
 
 # ── Recovery comes from the packet store ─────────────────────────────────────

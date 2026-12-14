@@ -128,6 +128,10 @@ _REASONS = {
     "linear_not_configured": "Linear is not configured on this server (no access key). Nothing was sent",
     "linear_unreachable": "Linear could not be reached. Retry checks for the job before sending anything",
     "search_failed": "Linear did not answer the check for an earlier job. Retry shortly",
+    "earlier_filing_found": "Linear already holds {identifier}, which names this idea. Check it in Linear by hand; nothing new is filed",
+    "linear_rejected": "Linear refused the job. Retry checks for it by its reserved id before sending again",
+    "create_unconfirmed": "Linear answered without the job's details. Retry checks for it by its reserved id",
+    "lookup_failed": "Linear gave an unreadable answer about the reserved job. Retry checks again",
 }
 
 
@@ -177,8 +181,9 @@ def _unfiled(store: Path) -> list[dict[str, Any]]:
                 "project": row.get("project") or None,
                 "filing": row.get("filing") or {"state": "not_started", "reason": "", "at": None},
                 "filing_started": filing_started(row),
-                "legacy_blocked": not row.get("project") and bool(
-                    row.get("execution_requested") or row.get("linear_ticket_error")),
+                # Needs a hand check in Linear: an old unbound attempt, or a job found by text.
+                "legacy_blocked": row.get("linear_ticket_error") == "earlier_filing_found" or (
+                    not row.get("project") and bool(row.get("execution_requested") or row.get("linear_ticket_error"))),
             })
     return rows
 

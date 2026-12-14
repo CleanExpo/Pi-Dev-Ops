@@ -135,13 +135,12 @@ def test_go_execute_files_exactly_one_autonomous_ticket(tmp_path):
         if "team(id" in query:
             return {"data": {"team": {"states": {"nodes": [{"id": "st-ready", "name": "Ready for Pi-Dev"}]},
                                       "labels": {"nodes": [{"id": "lb-auto", "name": "pi-dev:autonomous"}]}}}}
+        if "eq: $id" in query:  # RA-9121: lookup by the reserved id; empty until created
+            nodes = [{"id": created[0]["id"], "identifier": "RA-9001", "url": "u", "state": {"name": "Ready for Pi-Dev"},
+                       "project": {"id": created[0]["projectId"]}}] if created else []
+            return {"data": {"issues": {"nodes": nodes}}}
         if "issues(" in query:  # RA-9121: workspace check for an earlier filing: none
             return {"data": {"issues": {"nodes": []}}}
-        if "issue(id" in query:  # RA-9121: lookup by the reserved id, not by marker
-            if not created:
-                return {"errors": [{"message": "Entity not found: Issue"}]}
-            return {"data": {"issue": {"id": created[0]["id"], "identifier": "RA-9001", "url": "u",
-                                       "project": {"id": created[0]["projectId"]}}}}
         created.append(variables["input"])
         return {"data": {"issueCreate": {"success": True, "issue": {
             "id": "i1", "identifier": "RA-9001", "title": "x", "url": "u"}}}}
@@ -167,13 +166,12 @@ def test_go_retry_after_a_lost_create_response_links_instead_of_duplicating(tmp_
         if "team(id" in query:
             return {"data": {"team": {"states": {"nodes": [{"id": "st", "name": "Ready for Pi-Dev"}]},
                                       "labels": {"nodes": [{"id": "lb", "name": "pi-dev:autonomous"}]}}}}
+        if "eq: $id" in query:  # RA-9121: lookup by the reserved id; empty until created
+            nodes = [{"id": creates[0]["id"], "identifier": "RA-9001", "url": "u", "state": {"name": "Ready for Pi-Dev"},
+                       "project": {"id": creates[0]["projectId"]}}] if creates else []
+            return {"data": {"issues": {"nodes": nodes}}}
         if "issues(" in query:  # RA-9121: workspace check for an earlier filing: none
             return {"data": {"issues": {"nodes": []}}}
-        if "issue(id" in query:  # reconcile by reserved id: found once one was created
-            if not creates:
-                return {"errors": [{"message": "Entity not found: Issue"}]}
-            return {"data": {"issue": {"id": creates[0]["id"], "identifier": "RA-9001", "url": "u",
-                                       "project": {"id": creates[0]["projectId"]}}}}
         creates.append(variables["input"])
         return {"errors": [{"message": "timeout after commit"}]}  # committed, response lost
 
