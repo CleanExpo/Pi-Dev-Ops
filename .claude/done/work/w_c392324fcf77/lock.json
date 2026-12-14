@@ -1,0 +1,12 @@
+{
+  "schema": "done/1",
+  "work_id": "w_c392324fcf77",
+  "contract_digest": "28420f327eb1ace5b1292943428f431b83eccfd80c28253a107b7d65816e047e",
+  "baseline_head": "0c48cb595fef8a1748ca924f9149bac9553dbda4",
+  "identity_key": "fix/stall-watchdog-flake@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/pi-watchdog-flake",
+  "locked_at_utc": "2026-12-14T19:57:57Z",
+  "criteria_count": 4,
+  "recipe_pins": {
+    "work/w_c392324fcf77/checks.py": "0a6e23cc93d6f27febd61e572e4d8a090bf44ef6443181badf5c12259303f558"
+  }
+}
