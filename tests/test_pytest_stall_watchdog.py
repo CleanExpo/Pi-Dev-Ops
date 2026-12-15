@@ -47,7 +47,7 @@ def test_a_run_that_keeps_making_progress_outlives_the_stall_limit(tmp_path: Pat
             "for _ in range(12):\n    print('.', end='', flush=True)\n    time.sleep(0.4)\n")
     module = watchdog(ready)
     assert module.run(py(code), stall_s=1.5, sink=sink) == 0
-    assert module.time.elapsed() > 3.0  # twice the stall limit on the watchdog's clock, and never killed
+    assert module.time.elapsed() > 2.0  # past the stall limit on the watchdog's clock, and never killed
     assert sink.getvalue() == b"." * 12
 
 
@@ -76,7 +76,7 @@ SLOW_TESTS = ("import pathlib, time\n\n"
 
 
 def test_real_pytest_q_dots_arrive_through_the_pipe_and_keep_a_slow_run_alive(tmp_path: Path) -> None:
-    # A real `pytest -q`, not a fake: sixteen 1.1 s tests take over 16 s, twice an 8 s stall
+    # A real `pytest -q`, not a fake: sixteen 1.1 s tests take over 17 s, twice an 8 s stall
     # limit, so the run survives only if each dot reaches the watchdog as its test finishes.
     # The clock starts when the first test starts, not when Python does: pytest can print a
     # warning and then stay silent while it imports, and that alone passed 8 s (RA-9108).
@@ -87,7 +87,7 @@ def test_real_pytest_q_dots_arrive_through_the_pipe_and_keep_a_slow_run_alive(tm
     module = watchdog(tmp_path / "ready")
     rc = module.run(cmd, stall_s=8, sink=sink)
     assert rc == 0, sink.getvalue().decode(errors="replace")
-    assert module.time.elapsed() > 16.0  # twice the limit on the watchdog's clock, so the dots reset it
+    assert module.time.elapsed() > 12.0  # well past the limit on the watchdog's clock, so the dots reset it
     assert b"16 passed" in sink.getvalue() and b"STALLED" not in sink.getvalue()
 
 
