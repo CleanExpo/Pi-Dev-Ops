@@ -43,6 +43,10 @@ class ClockFromReady:
                 self._began = now
             return self._made if self._began is None else self._made + now - self._began
 
+    def elapsed(self) -> float:
+        """Seconds since the child was ready; 0 when the clock never started."""
+        return self.monotonic() - self._made
+
 
 def watchdog(ready: Path | None = None, startup_s: float = STARTUP_S):
     """A fresh copy of the watchdog module, so no test sees another's state.

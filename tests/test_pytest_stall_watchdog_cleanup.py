@@ -134,15 +134,17 @@ def test_a_stop_after_the_child_exits_still_takes_its_group_down(tmp_path: Path)
     assert gone(holder), "a group member outlived the stopped watchdog"
 
 
-def test_a_process_left_holding_the_output_does_not_hold_the_gate() -> None:
+def test_a_process_left_holding_the_output_does_not_hold_the_gate(tmp_path: Path) -> None:
+    ready = tmp_path / "ready"
     code = (
         "import subprocess, sys\n"
+        f"open({str(ready)!r}, 'w').close()\n"
         "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
         "print('done', flush=True)\n"
     )
-    start = time.monotonic()
-    assert watchdog().run(py(code), stall_s=60, sink=io.BytesIO()) == 0
-    assert time.monotonic() - start < 25  # returned before the holder's own 30 s
+    module = watchdog(ready)
+    assert module.run(py(code), stall_s=60, sink=io.BytesIO()) == 0
+    assert module.time.elapsed() < 15
 
 
 def test_every_exit_sweeps_the_group(tmp_path: Path) -> None:
