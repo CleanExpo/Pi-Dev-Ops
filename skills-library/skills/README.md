@@ -34,7 +34,6 @@ Top-level catalog per the 2-place rule in [CLAUDE.md](CLAUDE.md) — one line pe
 - [seo-watchlist](seo-watchlist/SKILL.md) — Track multiple domains and keywords across runs using the DataForSEO SERP API.
 - [seo-backlinks](seo-backlinks/SKILL.md) — Backlink profile audit via the DataForSEO Backlinks API.
 - [seo-content](seo-content/SKILL.md) — Content topical authority and gap analysis powered by the DataForSEO Labs API.
-- [seo-content-gap](seo-content-gap/SKILL.md) — Find keywords competitors rank for that you don't, via the DataForSEO Labs domain_intersection endpoint.
 - [seo-competitors](seo-competitors/SKILL.md) — Identify true SEO competitors and quantify the gap, powered by the DataForSEO Labs API.
 - [seo-technical](seo-technical/SKILL.md) — Technical SEO site audit via the DataForSEO On-Page API.
 - [seo-page-fix](seo-page-fix/SKILL.md) — On-Page SEO audit + concrete fix list for a single URL.
@@ -42,7 +41,6 @@ Top-level catalog per the 2-place rule in [CLAUDE.md](CLAUDE.md) — one line pe
 - [seo-gbp-posting](seo-gbp-posting/SKILL.md) — Generates an 8-week Google Business Profile posting calendar — 2 GBP posts per week, varied across Offers / Events /…
 - [seo-report](seo-report/SKILL.md) — Generate a markdown SEO report deliverable from a saved DataForSEO-powered audit.
 - [seo-report-pdf](seo-report-pdf/SKILL.md) — Generate a professional, client-ready PDF SEO report from a saved DataForSEO-powered audit.
-- [seo-compare](seo-compare/SKILL.md) — Head-to-head SEO comparison of two domains powered by the DataForSEO API.
 - [geo-optimization](geo-optimization/SKILL.md) — Generative + Answer Engine Optimization (GEO/AEO) standard for AI search visibility — the 2026 successor to SEO.
 - [ai-website](ai-website/SKILL.md) — Entry-point orchestrator for the AI-Websites product line: a normal-looking local-business site with an AI agent, lead capture, follow-up, and CRM under the hood. Owns the pipeline sequence (intake → generate → embed → capture/CRM/drip → deploy → provision); dispatches each stage, runs what is live (generate), reports Phase-2/5-gated stages honestly.
 - [ai-website-generate](ai-website-generate/SKILL.md) — Generate stage (dispatched by ai-website): one Google Business Profile location → deterministic, on-brand, schema.org-marked site section whose copy passed the estate validators (Aid Rule, ACL §18, brand voice). Calls the Synthex generator via the `generate_site_from_gbp` MCP tool or the `/api/ai-websites/generate` route; never deploys.
@@ -59,7 +57,6 @@ Top-level catalog per the 2-place rule in [CLAUDE.md](CLAUDE.md) — one line pe
 - [seo-programmatic](seo-programmatic/SKILL.md) — Programmatic SEO planning and analysis for pages generated at scale from data sources.
 - [seo-schema](seo-schema/SKILL.md) — Detect, validate, and generate Schema.org structured data.
 - [seo-sitemap](seo-sitemap/SKILL.md) — Analyze existing XML sitemaps or generate new ones with industry templates.
-- [nextjs-image-seo](nextjs-image-seo/SKILL.md) — Use when optimising images in a Next.js / React codebase for SEO or accessibility — adding priority to above-fold next/image components, applying aria-hidden to decora…
 
 ## Video (entry: `video-director`)
 - [video-director](video-director/SKILL.md) — The 15+ year Creative Director persona that owns brief intake, composition selection, and narrative POV for every…
@@ -73,9 +70,8 @@ Top-level catalog per the 2-place rule in [CLAUDE.md](CLAUDE.md) — one line pe
 - [video-use](video-use/SKILL.md) — Edit any video by conversation. Transcribe, cut, color grade, generate overlay animations, burn subtitles — for talking…
 - [faceless-video](faceless-video/SKILL.md) — Produce a faceless YouTube-style video (hand-drawn doodle / simple-illustration channels like Zen, Nick Invest)…
 - [brand-video](brand-video/SKILL.md) — Produce one or many consistent, on-brand faceless marketing videos end-to-end from a topic — script → ElevenLabs…
-- [notebooklm-overlay](notebooklm-overlay/SKILL.md) — Apply the locked-in Unite-Group editorial overlay system to any NotebookLM-generated video (Video Overview output…
 - [heygen-director](heygen-director/SKILL.md) — HeyGen specialist agent — owns avatar / talking-head / spokesperson video via the HyperFrames-by-HeyGen MCP, with a…
-- [decision-room-production](decision-room-production/SKILL.md) — Production bible for RestoreAssist "Decision Room" episodes — cinematic Remotion compositions at senior production house quality.
+- [sda-video](sda-video/SKILL.md) — The SDA short-form video chain as one timed run: Margot presents (HeyGen avatar, ElevenLabs voice), Blender renders 3D inserts, Artlist supplies music, and the SDA evidence gate decides release.
 
 ## Remotion
 - [remotion-brand-research](remotion-brand-research/SKILL.md) — Researches a portfolio company's visual identity from public sources (homepage, about page, marketing copy, GitHub…
@@ -128,6 +124,7 @@ Top-level catalog per the 2-place rule in [CLAUDE.md](CLAUDE.md) — one line pe
 
 ## Empire-Ops
 - [goal-loop](goal-loop/SKILL.md) — One cycle toward a registered long-running goal: rehearse the whole journey (the Walk), take the first failing or unknown stage, build one item through the normal phases, record the lesson. Goals live in `references/goals/` (Nexus client delivery only).
+- [proving-ground](proving-ground/SKILL.md) — Proves a product is ready for paying customers: maps every decision a customer can make, walks a simulated crowd over the map, ranks what to fix or prove next on the real product, and feeds the Nexus Simulation Lab console. The Walk harness for product goals; RestoreAssist is the first profile.
 - [nexus-recall](nexus-recall/SKILL.md) — The estate's wiki-first RECALL GATE. Before answering/researching/planning any task, deterministically pulls grounding from the 2nd-Brain vault via `brain.js find` (scores every estate index, opens the one best section), cites it, and only reaches external on a genuine miss (which self-heals the index). Fable-5: cheap-first, context-lean. Wired into nexus G2. Read-gate counterpart to `nexus-copywriter`.
 - [nexus-search](nexus-search/SKILL.md) — Web search on the estate's own tooling instead of a metered vendor API. Vault first via `nexus-recall`, then Exa (proven route), native WebSearch as fallback, docs MCPs for library questions, a real browser only for JS-rendered pages. Reports what was read versus merely listed.
 - [nexus-extract](nexus-extract/SKILL.md) — URLs to clean text, batched in one call. Verifies each extraction returned real body content rather than a consent banner or truncation, and names every URL that failed instead of folding it into the summary.
@@ -205,6 +202,7 @@ Top-level catalog per the 2-place rule in [CLAUDE.md](CLAUDE.md) — one line pe
 - [system-state](system-state/SKILL.md) — Generated ~/.claude/SYSTEM_STATE.md at session start: open and recently merged PRs, board and WIP limit, blocked queue, local work folders; failed sources print UNAVAILABLE, never an empty list.
 - [shared-knowledge](shared-knowledge/SKILL.md) — Use when changing, installing or debugging the fleet's session-start context and LESSON harvest (sot_hook.py, sot_compact.py), or when approving lessons into SHARED-KNOWLEDGE.
 - [genesis-orchestrator](genesis-orchestrator/SKILL.md) — Autonomous project orchestration protocol for Next.js full-stack builds.
+- [repo-captain](repo-captain/SKILL.md) — Runs one CleanExpo repository's whole PR flow (CARSI, RestoreAssist, skills-library or Unite-Group) to draft PRs with published receipts, and sends the lead one exceptions digest with a ready-to-merge list.
 
 ## Agent Design & Autonomy
 - [agent-workflow](agent-workflow/SKILL.md) — Use when defining, scoping, promoting, or debugging an agent or ADW — the 5-part agent contract, scoping formula…
@@ -231,10 +229,10 @@ Top-level catalog per the 2-place rule in [CLAUDE.md](CLAUDE.md) — one line pe
 
 ## Process / Planning Gates
 - [proof-discipline](proof-discipline/SKILL.md) — Before marking ANY gate, test or task passing — "verified", "green", "done", "fixed", "shipped". Catches vacuous verification, claims never checked against the live system, silent caps, deployed-vs-source drift. _(was live and routed but missing from this catalog until 2026-08-03)_
-- [senior-harness](senior-harness/SKILL.md) — Diagnose and repair an entire software or AI system across every stack plane, expose false-green evidence, and turn escaped defects into permanent recurrence controls.
 - [control-design](control-design/SKILL.md) — WRITE path: design a control so it can actually fail. Precondition/vacuous controls, first-run-must-be-red, fixtures that generate rather than hardcode secrets, verifications that require handling what they protect, invented-credential startup branches. _(was live and routed but missing from this catalog until 2026-08-03)_
 - [control-scope](control-scope/SKILL.md) — SCOPE path, split out of `control-design` 2026-08-03: what did the instrument look at, and what sentence may I write? Misaimed instruments, fixed sets going stale, canary placement, claim-shape qualifiers. Worked incidents in `references/worked-examples.md`.
 - [control-readout](control-readout/SKILL.md) — READ path counterpart to `control-design`: interpreting a verdict you did not write. A differential ATTRIBUTES, it does not EXONERATE; `skipped` ≠ `passed`; a red baseline hides other red; absent ≠ benign. Fires on "already failing", "pre-existing", "just the environment".
+- [handover-commands](handover-commands/SKILL.md) — Before handing Phill any command to run himself: checks it names its machine, uses absolute paths, carries a host guard and points at paths that exist there.
 - [wayfinder](wayfinder/SKILL.md) — (/wayfinder) Chart an effort too big for one agent session as a shared map of decision tickets on the issue tracker; resolve one at a time until the way is clear. Sits upstream of /spm — run it when there's too much fog to spec directly. From mattpocock/skills.
   - [grilling](grilling/SKILL.md) — Interview the user relentlessly, one question at a time, until a shared understanding is reached. Wayfinder's default HITL ticket type; also usable standalone. _(distinct from `grill-me` / `grill-with-docs`)_
   - [domain-modeling](domain-modeling/SKILL.md) — Build/sharpen a project's ubiquitous language and record ADRs (formats in `ADR-FORMAT.md` / `CONTEXT-FORMAT.md`). Paired with grilling when charting a map's destination.
@@ -296,7 +294,6 @@ Top-level catalog per the 2-place rule in [CLAUDE.md](CLAUDE.md) — one line pe
 
 ## CI / Deployment Curators
 - [curator-deployment](curator-deployment/SKILL.md) — Use when deploying services, merging PRs, configuring CI pipelines, or setting up tunnel/process launchers.
-- [curator-deployment-unknown](curator-deployment-unknown/SKILL.md) — Use when hitting deployment failures in GitHub Actions dependency-review, Vercel rootDirectory config after a monorepo…
 - [curator-security](curator-security/SKILL.md) — Prevents the three recurring security failures distilled from portfolio incidents across dr-nrpg, synthex, ccw-crm, and…
 - [curator-scheduled-tasks](curator-scheduled-tasks/SKILL.md) — Use when authoring, debugging, or reviewing scheduled tasks that run via the Claude Code scheduled-tasks MCP — covers…
 - [mac-mini-external-storage](mac-mini-external-storage/SKILL.md) — Mac Mini only: models, caches, worktrees, TMP, Docker, HuggingFace must live on `/Volumes/Storage Unit`, never Macintosh HD.
@@ -311,7 +308,6 @@ Top-level catalog per the 2-place rule in [CLAUDE.md](CLAUDE.md) — one line pe
 - [supabase-write-gate](supabase-write-gate/SKILL.md) — Fail-closed PreToolUse gate on Supabase MCP writes.
 - [use-railway](use-railway/SKILL.md) — Operate Railway infrastructure: create projects, provision services and databases, manage object storage buckets, deploy code, configure environments and variables, ma…
 - [restoreassist-app-store-phase](restoreassist-app-store-phase/SKILL.md) — Use when working on any App Store or Google Play submission task for RestoreAssist — enrollment, certificates, store listings, testing tracks, or release submission
-- [restoreassist-scheduled-tasks](restoreassist-scheduled-tasks/SKILL.md) — Use when creating, editing, or fixing scheduled tasks on claude.ai/code/scheduled for RestoreAssist cron endpoints
 - [nexus-connector-doctor](nexus-connector-doctor/SKILL.md) — Use when a Unite-Group Nexus app (Unite-Hub / Command Centre, RestoreAssist, Synthex, etc.) shows connector/env/auth symptoms — "No API key found in request", a login/…
 
 ## Engineering Conventions & Runtime
@@ -369,7 +365,6 @@ Top-level catalog per the 2-place rule in [CLAUDE.md](CLAUDE.md) — one line pe
 - [agent-browser](agent-browser/SKILL.md) — Browser automation CLI for AI agents.
 - [graphify](graphify/SKILL.md) — Use for any question about a codebase, its architecture, file relationships, or project content — especially when graphify-out/ exists, where the question should be tr…
 - [linear-sync](linear-sync/SKILL.md) — Turn audit and review findings into Linear issues in the right project, and define how builder agents pull work from Linear and keep building until the backlog is empty.
-- [linear-computer-use](linear-computer-use/SKILL.md) — Use Chrome browser to interact with Linear visually — read the board, pick up tasks assigned by board members, implement them autonomously.
 - [find-skills](find-skills/SKILL.md) — Helps users discover and install agent skills when they ask questions like "how do I do X", "find a skill for X", "is there a skill that can...", or express interest i…
 
 ## Knowledge & Research

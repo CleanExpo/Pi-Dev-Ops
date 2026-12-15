@@ -14,7 +14,9 @@ WORKERS = [
     {"name": "claude-1", "role": "judge",     "cli": "claude", "model": "opus",   "model_args": ["--model", "opus"]},
     {"name": "claude-2", "role": "auditor",   "cli": "claude", "model": "sonnet", "model_args": ["--model", "sonnet"]},
     {"name": "claude-3", "role": "strategist","cli": "claude", "model": "sonnet", "model_args": ["--model", "sonnet"]},
-    {"name": "codex-1",  "role": "coder",     "cli": "codex",  "model": "o3",     "model_args": ["--model", "o3"]},
+    # No --model: Codex uses the model its own config.toml names. The pinned ID here went stale
+    # when OpenAI retired it on 11/12/2026; the CLI's configured default is kept current instead.
+    {"name": "codex-1",  "role": "coder",     "cli": "codex",  "model": "codex-default", "model_args": []},
 ]
 
 _threads = {}

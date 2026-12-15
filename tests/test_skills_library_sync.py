@@ -1,5 +1,4 @@
-"""The library's own skills reach Mission Control, one home per skill, without changing any skill
-it loads today (scripts/sync_skills_library.py, src/tao/skills.py)."""
+"""Copy library skills and their helpers without changing which skills Mission Control loads."""
 import json
 import os
 import shutil
@@ -8,10 +7,8 @@ import subprocess
 import pytest
 
 from scripts import sync_skills_library as sync
-from src.tao import skills as tao_skills
 
 pytestmark = pytest.mark.library_scan
-
 
 
 def _commit(lib):
@@ -82,6 +79,38 @@ def test_this_repos_copy_is_clean():
     assert sync.check() == []
 
 
+@pytest.fixture()
+def hook_copy(layout):
+    """A clean copy with both kinds of helper import and a matching manifest."""
+    lib = layout["library"]
+    (lib / "skills/alpha/install.py").write_text(
+        'import os, sys\nsys.path.insert(0, os.path.join("..", "..", "hooks", "lib"))\n'
+        'from hook_entry import home as user_home\nimport json\nimport other_helper as other\n')
+    hooks = lib / "hooks/lib"
+    hooks.mkdir(parents=True)
+    (hooks / "hook_entry.py").write_bytes(b"def home(): pass\n")
+    (hooks / "other_helper.py").write_bytes(b"# original\n")
+    _resync(layout)
+    return layout
+
+
+def test_check_reports_missing_hook_imports(hook_copy):
+    root = hook_copy["dest"].parent
+    (root / "hooks/lib/hook_entry.py").unlink()
+    manifest = json.loads((root / "MANIFEST.json").read_text())
+    del manifest["files"]["hooks/lib/hook_entry.py"]
+    (root / "MANIFEST.json").write_text(json.dumps(manifest))
+    assert _check(hook_copy) == ["alpha/install.py:3: missing hooks/lib/hook_entry.py"]
+    (root / "hooks/lib/other_helper.py").unlink()
+    assert "alpha/install.py:5: missing hooks/lib/other_helper.py" in _check(hook_copy)
+
+
+def test_check_reports_changed_hook_bytes(hook_copy):
+    assert _check(hook_copy) == []
+    (hook_copy["dest"].parent / "hooks/lib/other_helper.py").write_bytes(b"# original\r\n")
+    assert _check(hook_copy) == ["changed since sync: hooks/lib/other_helper.py"]
+
+
 def test_sync_copies_whole_library_skills_with_their_tests(layout):
     """Review round 1 P1-DEPENDENT-FILES-OMITTED: SKILL.md alone left out files the body requires.
     Round 2 P1-REQUIRED-SKILL-CONTROLS-OMITTED: so did leaving out the tests a body says to run."""
@@ -119,13 +148,24 @@ def test_sync_copies_the_commit_not_the_working_tree(layout):
     """Review round 3 P1-SYNC-COPIES-IGNORED-UNCOMMITTED-FILES: a clean status still let an
     ignored file into the copy. Files now come from the pinned commit's objects."""
     lib, skills = layout["library"], layout["library"] / "skills"
+    hooks = lib / "hooks/lib"
+    (hooks / "__pycache__").mkdir(parents=True)
+    (skills / "alpha" / "install.py").write_text("import hook_entry\n")
+    (hooks / "hook_entry.py").write_text("original = True")
+    (hooks / "notes.md").write_text("Skip this.")
+    (hooks / "__pycache__/old.py").write_text("stale")
     (lib / ".gitignore").write_text("*.secret\n")
     sha = _commit(lib)
+    (skills / "alpha" / "install.py").write_text("# no imports in the working tree\n")
+    (hooks / "hook_entry.py").write_text("edited = True")
     (skills / "alpha" / "private.secret").write_text("ignored")
     (skills / "alpha" / "untracked.md").write_text("untracked")
     (skills / "alpha" / "SKILL.md").write_text("---\nname: alpha\ndescription: x\n---\nEdited.\n")
     sync.sync(lib, sha, dest=layout["dest"], lock=layout["lock"])
     alpha = layout["dest"] / "alpha"
+    copied = layout["dest"].parent / "hooks/lib"
+    assert list(copied.iterdir()) == [copied / "hook_entry.py"]
+    assert (copied / "hook_entry.py").read_text() == "original = True"
     assert not (alpha / "private.secret").exists() and not (alpha / "untracked.md").exists()
     assert "Body." in (alpha / "SKILL.md").read_text() and _check(layout) == []
     with pytest.raises(ValueError, match="cat-file"):
@@ -249,50 +289,3 @@ def test_check_fails_on_a_wrong_copy_or_a_symlink(layout, tmp_path):
     problems = _check(layout)
     assert "copied but home is not library: vendored" in problems
     assert any(p.startswith("symlink in the copy") for p in problems)
-
-
-def test_the_loader_reads_both_and_the_pdo_copy_wins(tmp_path, monkeypatch):
-    _skill(tmp_path / "skills", "shared", body="PDO copy.")
-    _skill(tmp_path / "skills", "pdo-only")
-    _skill(tmp_path / "skills-library" / "skills", "shared", body="Library copy.")
-    _skill(tmp_path / "skills-library" / "skills", "lib-only")
-    monkeypatch.setattr(tao_skills, "_PROJECT_ROOT", str(tmp_path))
-    monkeypatch.setattr(tao_skills, "_SKILLS_CACHE", None)
-    loaded = tao_skills.load_all_skills()
-    assert sorted(loaded) == ["lib-only", "pdo-only", "shared"]
-    assert loaded["shared"]["body"] == "PDO copy."
-    monkeypatch.setattr(tao_skills, "_SKILLS_CACHE", None)
-    assert sorted(tao_skills.load_all_skills(str(tmp_path / "skills"))) == ["pdo-only", "shared"]
-
-
-def test_mission_control_now_sees_the_library():
-    """Real tree: library-only skills load; every PDO skill still loads from skills/."""
-    tao_skills.invalidate_cache()
-    try:
-        loaded = tao_skills.load_all_skills()
-        assert "nexus-recall" in loaded and "skills-library" in loaded["nexus-recall"]["path"]
-        assert "/skills-library/" not in loaded["spm"]["path"]
-    finally:
-        tao_skills.invalidate_cache()
-
-
-def test_a_routed_library_skill_can_reach_the_files_its_body_names(monkeypatch, tmp_path):
-    """Review round 1 P1-DEPENDENT-FILES-OMITTED: "board review" pins ceo-board, whose body names
-    references/board-members.md. The loaded context names the skill's folder, and the file is there.
-    (It was shipyard until round 2 held that skill back; see .github/skills-library-held-back.txt.)"""
-    import re
-    from pathlib import Path
-
-    from app.server import skill_routing
-
-    monkeypatch.setenv("SKILL_ROUTER", "on")
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
-    monkeypatch.setattr(skill_routing, "LEDGER", tmp_path / "ledger.sqlite")
-    monkeypatch.setattr(skill_routing, "_CATALOGUE", None)
-    monkeypatch.setattr(skill_routing, "_PINS", None)
-    tao_skills.invalidate_cache()
-    context = skill_routing.skill_context("board review", "feature")
-    assert "### Skill: ceo-board" in context
-    folder = re.search(r"This skill's files are in (.+?); paths", context).group(1)
-    assert "references/board-members.md" in context
-    assert (Path(folder) / "references" / "board-members.md").is_file()

@@ -1,0 +1,10 @@
+{
+  "schema": "done/1",
+  "work_id": "w_56698115875b",
+  "contract_digest": "37e0831039b2de5af314ec6f2174d8a69f378ec9f8e602972337286887baa3df",
+  "baseline_head": "c6c427aa16745196b56722845448d4f28db8eab0",
+  "identity_key": "fix/routing-corpus-retired-skills@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/pdo-routing-corpus",
+  "locked_at_utc": "2026-12-14T23:36:43Z",
+  "criteria_count": 3,
+  "recipe_pins": {}
+}

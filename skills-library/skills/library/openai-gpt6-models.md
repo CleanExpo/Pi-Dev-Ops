@@ -66,13 +66,14 @@ as it omits the cost of the Opus 5 fallbacks, which occurred on ~40% of tasks."*
 
 ## 5. How this estate routes them
 
-`~/.codex/config.toml` sets `model = "gpt-6-astra"`, `model_reasoning_effort = "medium"`. That is
-the right default for interactive founder work and the **wrong** default for automated review —
-every bulk review would spend Astra quota from the same shared ChatGPT envelope.
+**Changed 13/12/2026 (UNI-3954, Phill: "make Astra the default for all Codex reviews"):**
+`independent_review.py` runs every codex review on `gpt-6.3-astra` unless `CODEX_REVIEW_MODEL` says
+otherwise. Set `CODEX_REVIEW_MODEL=gpt-6-sol` to move a round to Sol when the shared ChatGPT
+allowance runs short, or `CODEX_REVIEW_MODEL=` (empty) for the account default. codex-cli 0.177.0
+refuses `gpt-6.3-astra`; 0.177.3 accepts it (13/12/2026).
 
-**Changed 23/09/2026:** `independent_review.py` pins the codex review lane to `gpt-6-sol` via
-`CODEX_REVIEW_MODEL`, leaving the account default untouched. Set `CODEX_REVIEW_MODEL=` (empty) to
-fall back to the account default.
+History: from 23/09/2026 to 13/12/2026 the review lane was pinned to `gpt-6-sol`, to keep bulk
+review from spending Astra quota out of the same shared envelope. That cost still applies.
 
 Why this is safe rather than a silent downgrade: an unknown model id is refused **at the API**
 with `model is not supported when using Codex with a ChatGPT account`, which fails the lane

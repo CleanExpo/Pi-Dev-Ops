@@ -31,7 +31,7 @@ def normative() -> list:
     scripts = SPM / "scripts"
     return [SPM / "SKILL.md", *sorted((SPM / "references").glob("*.md")),
             scripts / "tier.py", scripts / "contract_lock.py", scripts / "gitleaks.toml",
-            scripts / "preflight.py", scripts / "journal_event.py"]
+            scripts / "preflight.py", scripts / "journal_event.py", scripts / "needs_you.py"]
 
 
 def digest(p: Path) -> str:

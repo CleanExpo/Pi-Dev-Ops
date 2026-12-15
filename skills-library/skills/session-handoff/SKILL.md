@@ -98,7 +98,28 @@ Phase 0 log path in §5/§6:
 7. Deferred + open questions (two separate lists, each with Owner / Blocking / Why)
 8. Pick up here (`Start here` steps, `Do not redo`, and an explicit `First command to run`)
 9. Risk notes (unverified assumptions, failed commands, stale context, secrets/env gaps)
-10. Handoff quality check
+10. Model routing (required; see below)
+11. Handoff quality check (a handoff with no Model routing section is INCOMPLETE)
+
+**Model routing (founder, 14/12/2026, UNI-3982).** A resumed session reads the handoff, not
+the conversation, so a routing rule that is not written here is lost and the next session
+does everything itself. Phill had to repeat "start using OpenAI GPT6-3 Astra" after a resume.
+Read `~/.claude/skills/context-cockpit/references/model-routing.md` (the Library copy, from
+any repo), then write one row for each remaining task in §7 and §8:
+
+| Task | Model | Effort | Reason (one line) | Start |
+|---|---|---|---|---|
+| <task> | Codex `gpt-6.3-astra` | high | hard implementation, or review of Claude-written code | now |
+| <task> | Codex `gpt-6-sol` | medium | routine implementation: boilerplate, simple tests, renames | after <step> |
+| <task> | Claude `claude-opus-5-5` (this role) | n/a | orchestrate, brief, verify, commit, report; build only under that file's interim rule | now |
+
+Take every model id and effort from that file, never from memory; the rows above show its
+13/12/2026 values. While its interim rule holds (the Claude verdict lane is held), Claude builds
+releasable code and Astra reviews it, so route those rows that way. `Start` is `now`, `after
+<step>` for a task waiting on an earlier step's output, or `deferred: <blocker>` for a §7 item
+that must not start until a decision or another owner clears it. No remaining task: write
+`No remaining tasks`.
+A handoff with no Model routing section is INCOMPLETE, whatever its other sections say.
 
 **Release evidence carries a `valid until` time.** The release gate refuses a review or
 receipt older than 24 h (`MAX_AGE` in `skills/pr-release-gate/scripts/pr_release_gate.py`,
@@ -114,6 +135,11 @@ receipt is bound to (a git worktree mid-release), write the file to this session
 `/resume-from-handoff` searches both. **A step refused for an agent** (permission or
 auto-mode denial, or a founder-only action) goes on the source-of-truth board as a founder
 card, not only into §7 (`/resume-from-handoff` step 0e gives the card fields).
+
+**Release the handoff you resumed from.** Once the next handoff is saved, run
+`python3 ~/.claude/skills/resume-from-handoff/scripts/handoff_claim.py release <old-handoff-file>`
+(only the holder can; "NO_CLAIM" is fine; add `--session <id>` if you claimed with one). Do it
+after the save succeeds, never before.
 
 End with: `Handoff complete. Next safe action: <one sentence>.`
 

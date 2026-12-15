@@ -1105,7 +1105,7 @@ def preflight(tool_name: str, payload: dict, cwd=None):
             res.update(reason="no .claude/done tree in this Unite-Group repository - a "
                               "missing tree is never permission. Bootstrap it with "
                               "`donectl init --authorised-by \"<who/ticket>\"`, then "
-                              "start and lock a contract")
+                              "start and lock a contract. " + DONECTL_ALONE_HINT)
             return res
         res.update(decision="ALLOW",
                    reason="no .claude/done tree and not an estate repository - the "
@@ -1119,7 +1119,8 @@ def preflight(tool_name: str, payload: dict, cwd=None):
 
     if st["contract_status"] != "LOCKED":
         res.update(reason=f"no locked contract (state={st['contract_status']}): "
-                          + "; ".join(st["reasons"][:2] or ["contract absent"]))
+                          + "; ".join(st["reasons"][:2] or ["contract absent"])
+                          + ". " + DONECTL_ALONE_HINT)
         return res
 
     res.update(decision="ALLOW", reason="locked contract in force for this identity")
@@ -1276,6 +1277,15 @@ def init(cwd=None, authorised_by=None):
 # audited bootstrap, never by a Write/Edit tool (preflight denies that path).
 BOOTSTRAP_MARKER = "BOOTSTRAP.json"
 
+# Appended to every refusal that sends the agent to a donectl command. `command_is_donectl`
+# lets a donectl call through only when nothing else is on the line (any unquoted shell
+# special ends it), so `donectl init ... 2>&1 | tail -3` is refused with the very message
+# that asked for it, and the agent cannot see why. UNI-3915, 12/12/2026: several turns
+# lost in a fresh Pi-Dev-Ops worktree. Text only: this widens nothing the gate allows.
+DONECTL_ALONE_HINT = ("Run each donectl command alone on its line: no pipe (|), no "
+                      "redirect (> or 2>&1), no `;`, `&&` or `$(...)`. A donectl call "
+                      "with anything else on the line is refused with this same message")
+
 
 def tree_is_bootstrapped(root):
     return bool(root) and os.path.isfile(os.path.join(root, BOOTSTRAP_MARKER))
@@ -1301,7 +1311,8 @@ def tree_authority(ident, root):
     if scope:
         return False, (".claude/done has no %s, so it was not made by the authorised "
                        "bootstrap - a folder is not permission. Run `donectl init "
-                       "--authorised-by \"<who/ticket>\"`" % BOOTSTRAP_MARKER)
+                       "--authorised-by \"<who/ticket>\"`. %s"
+                       % (BOOTSTRAP_MARKER, DONECTL_ALONE_HINT))
     return True, None
 
 

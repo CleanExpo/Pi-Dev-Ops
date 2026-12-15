@@ -16,3 +16,4 @@ restoreassist-app-store-phase  # founder decision 10 Nov 2026: held back until t
 supabase-write-gate  # tests/test_local_walk_db_e2e.py lines 80-81 set a fake db.abc.supabase.co connection string (DB connection string rule, 2 lines)
 gatehouse  # ops/lanes.py posts to api.typesafe.ai without a spend recorder, so tests/test_jev_spend_census.py fails; held back, not pinned, so no TypeSafe caller bypasses the spend ledger (ruling 11 Dec 2026); ships once the library records the spend
 repo-captain  # its SKILL.md runs shipyard (repo-captain/SKILL.md -> shipyard/SKILL.md), which is held back above
+proving-ground  # skills/proving-ground/scripts/pglab/jevplan.py cites docs.typesafe.ai in its docstring, which tests/test_jev_spend_census.py counts as a Jev call; the skill makes no network call (checked 15/12/2026)

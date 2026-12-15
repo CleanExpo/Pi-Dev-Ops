@@ -7,7 +7,7 @@ INST = os.path.join(os.path.dirname(HERE), "install", "install_guardian.py")
 
 
 def run(home, *args):
-    env = dict(os.environ, HOME=home, PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, HOME=home, USERPROFILE=home, PYTHONDONTWRITEBYTECODE="1")
     r = subprocess.run([sys.executable, INST, *args], capture_output=True, text=True, env=env)
     return r.returncode, r.stdout
 
