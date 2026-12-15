@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +29,44 @@ def safe_idea_id(idea_id: str) -> str:
 
 def _path(store_dir: Path, idea_id: str) -> Path:
     return store_dir / f"{safe_idea_id(idea_id)}.json"
+
+
+_held = threading.local()
+
+
+@contextmanager
+def store_lock(store_dir: Path) -> Iterator[None]:
+    """The one lock every packet writer takes (RA-9121).
+
+    Read, check and write happen inside it, so two GOs, an intake and a mesh attach
+    can never interleave on one packet. Re-entrant within a thread; exclusive across
+    threads and processes (fcntl on the same file the execute path always used).
+    """
+    depth = getattr(_held, "depth", 0)
+    if depth:
+        _held.depth = depth + 1
+        try:
+            yield
+        finally:
+            _held.depth -= 1
+        return
+    import fcntl  # noqa: PLC0415 — POSIX only, like the execute lock before it
+
+    store_dir.mkdir(parents=True, exist_ok=True)
+    with open(store_dir / ".execute.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _held.depth = 1
+        try:
+            yield
+        finally:
+            _held.depth = 0
+
+
+def save_locked(store_dir: Path, packet: dict[str, Any]) -> Path:
+    """Write a packet; refuses unless the caller holds ``store_lock``."""
+    if not getattr(_held, "depth", 0):
+        raise RuntimeError("packet writes must hold store_lock")
+    return write_packet(store_dir, packet)
 
 
 def write_packet(store_dir: Path, packet: dict[str, Any]) -> Path:

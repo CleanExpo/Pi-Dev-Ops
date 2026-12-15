@@ -20,7 +20,7 @@ from app.server.idea_pipeline import go_ticket
 from app.server.idea_pipeline.dispose import dispose, try_execute
 
 
-def _fake_ticket(_packet, *, gql=None):
+def _fake_ticket(_packet, *, gql=None, save=None):
     """W1b: execute now files a Linear ticket; tests never reach Linear."""
     return {"id": "i1", "identifier": "RA-TEST", "url": "u", "state": "Ready for Pi-Dev"}
 
@@ -48,7 +48,7 @@ def test_go_refused_until_promote(tmp_path: Path) -> None:
     parked = dispose_idea(tmp_path, packet["idea_id"], "PARK")
     assert parked["executed"] is False
     with pytest.raises(PipelineGateError, match="after PROMOTE"):
-        authorize_go_for(tmp_path, packet["idea_id"])
+        authorize_go_for(tmp_path, packet["idea_id"], "pi-dev-ops")
 
 
 def test_execute_refused_without_go(tmp_path: Path, monkeypatch) -> None:
@@ -58,7 +58,7 @@ def test_execute_refused_without_go(tmp_path: Path, monkeypatch) -> None:
     assert promoted["executed"] is False
     with pytest.raises(PipelineGateError, match="without GO"):
         try_execute_idea(tmp_path, packet["idea_id"])
-    authorized = authorize_go_for(tmp_path, packet["idea_id"])
+    authorized = authorize_go_for(tmp_path, packet["idea_id"], "pi-dev-ops")
     assert authorized["go_at"]
     assert authorized["executed"] is False
     requested = try_execute_idea(tmp_path, packet["idea_id"])
@@ -98,7 +98,7 @@ def test_pipeline_never_auto_starts(tmp_path: Path, monkeypatch) -> None:
     packet = _seed(tmp_path)
     with patch("app.server.idea_pipeline.start_spec_pipeline") as starter:
         dispose_idea(tmp_path, packet["idea_id"], "PROMOTE")
-        authorize_go_for(tmp_path, packet["idea_id"])
+        authorize_go_for(tmp_path, packet["idea_id"], "pi-dev-ops")
         try_execute_idea(tmp_path, packet["idea_id"])
         starter.assert_not_called()
     with pytest.raises(PipelineGateError, match="does not auto-start"):

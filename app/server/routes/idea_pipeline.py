@@ -47,6 +47,12 @@ class IdeaIdBody(BaseModel):
     idea_id: str = Field(..., min_length=8, max_length=40)
 
 
+class GoBody(IdeaIdBody):
+    """RA-9121: GO names the registry project the job is filed in. No default."""
+
+    project: str = Field(default="", max_length=64)
+
+
 def _gate(exc: PipelineGateError) -> HTTPException:
     return HTTPException(status_code=409, detail=str(exc))
 
@@ -83,16 +89,16 @@ async def post_dispose(body: DisposeBody) -> dict:
 
 
 @router.post("/go", dependencies=[Depends(require_auth)])
-async def post_go(body: IdeaIdBody) -> dict:
+def post_go(body: GoBody) -> dict:
     try:
-        packet = authorize_go_for(_repo_root(), body.idea_id)
+        packet = authorize_go_for(_repo_root(), body.idea_id, body.project)
     except PipelineGateError as exc:
         raise _gate(exc) from exc
     return {"packet": packet, "executed": False, "go": True}
 
 
 @router.post("/execute", dependencies=[Depends(require_auth)])
-async def post_execute(body: IdeaIdBody) -> dict:
+def post_execute(body: IdeaIdBody) -> dict:
     try:
         packet = try_execute_idea(_repo_root(), body.idea_id)
     except PipelineGateError as exc:
@@ -102,6 +108,14 @@ async def post_execute(body: IdeaIdBody) -> dict:
         "executed": False,
         "authorized": True,
         "linear_ticket": packet.get("linear_ticket"),
-        "note": "GO recorded. One Ready for Pi-Dev + pi-dev:autonomous ticket is filed; "
-                "an executor picks it up. The pipeline itself starts no build.",
+        "project": packet.get("project"),
+        "note": _execute_note(packet),
     }
+
+
+def _execute_note(packet: dict) -> str:
+    """RA-9121: name the destination only when the packet is bound to one."""
+    where = "the chosen project" if packet.get("project") else (
+        "an earlier project, filed before projects were bound (check Linear)")
+    return (f"GO recorded. One Ready for Pi-Dev + pi-dev:autonomous ticket is filed in {where}; "
+            "an executor picks it up. The pipeline itself starts no build.")

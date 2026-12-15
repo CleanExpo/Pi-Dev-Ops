@@ -16,6 +16,10 @@ class PipelineGateError(ValueError):
     """Founder-facing refusal — dispose or GO was illegal."""
 
 
+LEGACY_REFUSAL = ("Approved before projects were chosen at GO. It is never filed automatically; "
+                  "check Linear by hand for any job it already has.")
+
+
 def normalize_verdict(word: str) -> str:
     verdict = (word or "").strip().upper()
     if verdict not in VERDICTS:
@@ -28,6 +32,20 @@ def normalize_verdict(word: str) -> str:
 def dispose(packet: dict[str, Any], word: str) -> dict[str, Any]:
     if packet.get("executed"):
         raise PipelineGateError("This idea already executed. It cannot be re-disposed.")
+    from .binding import is_held  # binding imports this module
+
+    if packet.get("linear_issue_uuid") or packet.get("linear_ticket"):
+        ticket = (packet.get("linear_ticket") or {}).get("identifier") or "a reserved Linear job"
+        raise PipelineGateError(
+            f"This idea was already sent to Linear ({ticket}). Change or close the job there."
+        )
+    # RA-9121: one freeze rule. Once GO is on record (or an old attempt ran), only
+    # filing changes the packet, so a stale decision from another screen cannot undo it.
+    if is_held(packet):
+        raise PipelineGateError(
+            "GO is already on record for this idea. It cannot be re-decided here; "
+            "if it should not run, close its job in Linear once filed."
+        )
     verdict = normalize_verdict(word)
     updated = dict(packet)
     updated["verdict"] = verdict
@@ -36,14 +54,32 @@ def dispose(packet: dict[str, Any], word: str) -> dict[str, Any]:
     updated["executed"] = False
     if verdict != "PROMOTE":
         updated["go_at"] = None
+        updated["project"] = None  # RA-9121: the binding goes with the GO it belongs to
         updated["execution_requested"] = False
     return updated
 
 
-def authorize_go(packet: dict[str, Any]) -> dict[str, Any]:
+def authorize_go(packet: dict[str, Any], project: dict[str, str]) -> dict[str, Any]:
+    """Record GO bound to one project (RA-9121). The binding is one-way.
+
+    Same project again: nothing changes. Another project once bound: refused. An idea
+    approved under the old code is refused too (see ``binding.is_legacy``).
+    """
+    from .binding import is_legacy  # binding imports this module
+
     if packet.get("verdict") != "PROMOTE":
         raise PipelineGateError("GO is only allowed after PROMOTE.")
+    bound = packet.get("project") or None
+    if bound:
+        if bound.get("id") == project["id"]:
+            return dict(packet)
+        raise PipelineGateError(
+            f"This idea is already bound to {bound.get('id')}. It cannot move to {project['id']}."
+        )
+    if is_legacy(packet):
+        raise PipelineGateError(LEGACY_REFUSAL)
     updated = dict(packet)
+    updated["project"] = dict(project)
     updated["go_at"] = _iso_now()
     updated["executed"] = False
     return updated

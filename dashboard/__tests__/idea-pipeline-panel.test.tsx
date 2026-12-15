@@ -3,55 +3,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import IdeaPipelinePanel from "@/components/control/IdeaPipelinePanel";
 import { canAuthorizeGo, disposeFeedback } from "@/lib/control/idea-pipeline";
 
-function packet(overrides: Record<string, unknown> = {}) {
-  return {
-    idea_id: "idea-abc123def456",
-    text: "Teach shop owners to film short self-paced lessons.",
-    source: "phill",
-    status: "awaiting_dispose",
-    verdict: null,
-    recommended_verdict: "PROMOTE",
-    go_at: null,
-    executed: false,
-    north_star_fit: { label: "strong", score: 0.75, rationale: "Matched teach, owners." },
-    effort_vs_impact: { effort: "medium", impact: "high", rationale: "Fit is high." },
-    directive: { label: "Self-paced learning, not a live class", rationale: "Serves learning." },
-    displacement: { would_displace: "This week's Board slot", rationale: "No rival." },
-    judge: { score: 78, decision: "APPROVE_EXPERIMENT" },
-    spm: {
-      problem: "Teach shop owners",
-      desired_outcome: "One-word dispose",
-      out_of_scope: "Auto-starting the machine spec pipeline or any paid fallback.",
-    },
-    ...overrides,
-  };
-}
-
-function snapshot(overrides: Record<string, unknown> = {}) {
-  return {
-    snapshot: {
-      intake: "IDEAS.md",
-      north_star: "Build a group of businesses, people and systems that earn trust when conditions are hardest.",
-      awaiting: 1,
-      packet: packet(),
-      verdicts: ["BACKLOG", "KILL", "PARK", "PROMOTE"],
-      go_required: true,
-      executed: false,
-      ...overrides,
-    },
-  };
-}
-
-function mockFetch(handler: (url: string, init?: RequestInit) => unknown) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const payload = handler(url, init);
-      return new Response(JSON.stringify(payload), { status: 200 });
-    }),
-  );
-}
+import { mockFetch, packet, promoted, snapshot } from "./idea-pipeline-panel-fixtures";
 
 describe("Idea pipeline Board packet", () => {
   beforeEach(() => {
@@ -126,6 +78,7 @@ describe("Idea pipeline Board packet", () => {
     fireEvent.click(screen.getByRole("button", { name: "PROMOTE" }));
     expect(await screen.findByText(/Nothing has started/)).toBeTruthy();
     const go = screen.getByRole("button", { name: "GO" }) as HTMLButtonElement;
+    fireEvent.change(await screen.findByRole("combobox", { name: /Project for this job/ }), { target: { value: "pi-dev-ops" } });
     await waitFor(() => expect(go.disabled).toBe(false));
     fireEvent.click(go);
     expect(await screen.findByText(/GO is on the record/)).toBeTruthy();
