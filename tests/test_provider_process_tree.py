@@ -112,9 +112,11 @@ def test_libproc_finds_the_same_holder_as_lsof():
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         fds = [child.stdout.fileno(), child.stderr.fileno()]
-        found = tree._libproc_holders(fds, 30, os.getpid())
+        # 120 s, not 30: one full lsof -u scan on a busy Mac measured 25-31 s (Mac Mini, 15/12/2026),
+        # so a 30 s budget made the lsof side return None and failed this test with no product fault.
+        found = tree._libproc_holders(fds, 120, os.getpid())
         assert found is not None and child.pid in found
-        assert found == tree._lsof_holders(fds, 30, os.getpid())
+        assert found == tree._lsof_holders(fds, 120, os.getpid())
     finally:
         child.kill()
         child.communicate()
