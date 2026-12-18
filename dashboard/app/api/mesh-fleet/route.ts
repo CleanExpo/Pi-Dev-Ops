@@ -34,10 +34,10 @@ export async function GET(): Promise<Response> {
   const base = ceoBase();
   if (!base) return unavailable("Pi-CEO URL not configured");
 
-  const raw = await readMeshFleet(base, secret);
-  if (raw === null) return unavailable("upstream unreachable");
+  const read = await readMeshFleet(base, secret);
+  if (!read.ok) return unavailable(read.reason);
 
-  const view = projectFleet(raw, nowIso());
+  const view = projectFleet(read.body, nowIso());
   if (view.status === "unavailable") {
     return Response.json(view, { status: 503, headers: NO_STORE });
   }

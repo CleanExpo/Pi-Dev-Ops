@@ -46,13 +46,17 @@ def sh(cmd: list[str], timeout: int = 60) -> str | None:
         return None
 
 
-def api(url: str, token: str, hdr: str = "Bearer") -> dict | list | None:
+def api(url: str, token: str, hdr: str = "Bearer") -> tuple[dict | list | None, str]:
+    """(parsed body, "") or (None, why). The reason is an HTTP status or an exception
+    type only: exception text can quote the URL or a header, and CI logs are public."""
     try:
         req = urllib.request.Request(url, headers={"Authorization": f"{hdr} {token}"})
         with urllib.request.urlopen(req, timeout=30) as r:
-            return json.loads(r.read())
-    except Exception:
-        return None
+            return json.loads(r.read()), ""
+    except urllib.error.HTTPError as exc:
+        return None, f"HTTP {exc.code}"
+    except Exception as exc:
+        return None, type(exc).__name__
 
 
 # ------------------------------------------------------------------ sources
@@ -76,20 +80,20 @@ def supabase_projects() -> tuple[set[str], str | None]:
     tok = os.environ.get("SUPABASE_ACCESS_TOKEN", "").strip()
     if not tok:
         return set(), "Supabase: SUPABASE_ACCESS_TOKEN not set"
-    data = api("https://api.supabase.com/v1/projects", tok)
+    data, why = api("https://api.supabase.com/v1/projects", tok)
     if not isinstance(data, list):
-        return set(), "Supabase: API call failed"
+        return set(), f"Supabase: API call failed ({why or 'unexpected response'})"
     return {p["id"] for p in data if "id" in p}, None
 
 
 def vercel_domains() -> tuple[set[str], str | None]:
     tok = os.environ.get("VERCEL_TOKEN", "").strip()
     if tok:
-        data = api("https://api.vercel.com/v5/domains?limit=100&teamId="
-                   + os.environ.get("VERCEL_TEAM_ID", ""), tok)
+        team = os.environ.get("VERCEL_TEAM_ID", "").strip()
+        data, why = api(f"https://api.vercel.com/v5/domains?limit=100&teamId={team}", tok)
         if isinstance(data, dict) and "domains" in data:
             return {d["name"] for d in data["domains"]}, None
-        return set(), "Vercel: API call failed"
+        return set(), f"Vercel: API call failed ({why or 'unexpected response'})"
     out = sh(["vercel", "domains", "ls", "--scope", "unite-group"])
     if out is None:
         return set(), "Vercel: VERCEL_TOKEN not set and vercel CLI unavailable"

@@ -21,9 +21,9 @@ async function build(now: number): Promise<WallSnapshot> {
   const base = ceoBase();
   if (!secret) return buildSnapshot(fleetPanel(null, hosts, now, { kind: "no_source", reason: "NO LIVE SOURCE YET — mesh secret not configured on the dashboard" }), now);
   if (!base) return buildSnapshot(fleetPanel(null, hosts, now, { kind: "no_source", reason: "NO LIVE SOURCE YET — Pi-CEO URL not configured" }), now);
-  const raw = await readMeshFleet(base, secret);
-  if (raw === null) return buildSnapshot(fleetPanel(null, hosts, now, { kind: "broken", reason: "SOURCE BROKEN — upstream unreachable" }), now);
-  return buildSnapshot(fleetPanel(raw, hosts, now), now);
+  const read = await readMeshFleet(base, secret);
+  if (!read.ok) return buildSnapshot(fleetPanel(null, hosts, now, { kind: "broken", reason: `SOURCE BROKEN — ${read.reason}` }), now);
+  return buildSnapshot(fleetPanel(read.body, hosts, now), now);
 }
 
 /** Test hook: drop the module cache so each case builds fresh. */
