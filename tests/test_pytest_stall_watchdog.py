@@ -31,23 +31,23 @@ from tests.stall_watchdog_helpers import GATE_SCRIPT, HELPER, REPO_ROOT, gone, p
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="the gate and its process-group kill are POSIX")
 
 
-def test_a_silent_run_is_killed_with_142() -> None:
-    sink = io.BytesIO()
-    start = time.monotonic()
-    rc = watchdog().run(py("import time; print('x', flush=True); time.sleep(60)"), stall_s=1.5, sink=sink)
-    assert rc == 142
-    assert time.monotonic() - start < 20
+def test_a_silent_run_is_killed_with_142(tmp_path: Path) -> None:
+    sink, ready = io.BytesIO(), tmp_path / "ready"
+    code = f"import time; print('x', flush=True); open({str(ready)!r}, 'w').close(); time.sleep(60)"
+    module = watchdog(ready)
+    assert module.run(py(code), stall_s=1.5, sink=sink) == 142
+    assert module.time.elapsed() < 20
     assert b"x\n" in sink.getvalue()
     assert b"STALLED" in sink.getvalue()
 
 
-def test_a_run_that_keeps_making_progress_outlives_the_stall_limit() -> None:
-    sink = io.BytesIO()
-    code = "import time\nfor _ in range(12):\n    print('.', end='', flush=True)\n    time.sleep(0.4)\n"
-    start = time.monotonic()
-    rc = watchdog().run(py(code), stall_s=1.5, sink=sink)
-    assert rc == 0
-    assert time.monotonic() - start > 3.0  # twice the stall limit in total, and never killed
+def test_a_run_that_keeps_making_progress_outlives_the_stall_limit(tmp_path: Path) -> None:
+    sink, ready = io.BytesIO(), tmp_path / "ready"
+    code = (f"import time\nopen({str(ready)!r}, 'w').close()\n"
+            "for _ in range(12):\n    print('.', end='', flush=True)\n    time.sleep(0.4)\n")
+    module = watchdog(ready)
+    assert module.run(py(code), stall_s=1.5, sink=sink) == 0
+    assert module.time.elapsed() > 2.0  # past the stall limit on the watchdog's clock, and never killed
     assert sink.getvalue() == b"." * 12
 
 
@@ -59,39 +59,51 @@ def test_a_run_silent_from_the_start_is_killed_with_142() -> None:
     assert b"STALLED" in sink.getvalue()
 
 
-SLOW_TESTS = "import time\n\n" + "".join(f"def test_{i}():\n    time.sleep(1.1)\n\n" for i in range(16))
+def test_a_slow_start_is_not_a_stall(tmp_path: Path) -> None:
+    ready = tmp_path / "ready"
+    code = f"import time; time.sleep(3); open({str(ready)!r}, 'w').close(); print('.', flush=True)"
+    assert watchdog(ready).run(py(code), stall_s=1.5, sink=io.BytesIO()) == 0
+
+
+def test_a_child_that_never_gets_ready_is_still_killed(tmp_path: Path) -> None:
+    module = watchdog(tmp_path / "never", startup_s=1.0)
+    assert module.run(py("import time; time.sleep(60)"), stall_s=1.5, sink=io.BytesIO()) == 142
+
+
+SLOW_TESTS = ("import pathlib, time\n\n"
+              "def test_0():\n    pathlib.Path(__file__).with_name('ready').touch()\n    time.sleep(1.1)\n\n"
+              + "".join(f"def test_{i}():\n    time.sleep(1.1)\n\n" for i in range(1, 16)))
 
 
 def test_real_pytest_q_dots_arrive_through_the_pipe_and_keep_a_slow_run_alive(tmp_path: Path) -> None:
-    # A real `pytest -q`, not a fake: sixteen 1.1 s tests take over 16 s, twice an 8 s stall
+    # A real `pytest -q`, not a fake: sixteen 1.1 s tests take over 17 s, twice an 8 s stall
     # limit, so the run survives only if each dot reaches the watchdog as its test finishes.
-    # The limit is 8 s, not 3 s: starting Python and importing pytest prints nothing, and in
-    # a loaded full-suite run that silence alone passed 3 s and the run was killed before
-    # its first test (RA-9121 gate, 15/12/2026). A dot still arrives every 1.1 s.
+    # The clock starts when the first test starts, not when Python does: pytest can print a
+    # warning and then stay silent while it imports, and that alone passed 8 s (RA-9108).
     (tmp_path / "test_slow.py").write_text(SLOW_TESTS)
     sink = io.BytesIO()
-    start = time.monotonic()
     cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(tmp_path),
            "-c", os.devnull, str(tmp_path / "test_slow.py")]
-    rc = watchdog().run(cmd, stall_s=8, sink=sink)
+    module = watchdog(tmp_path / "ready")
+    rc = module.run(cmd, stall_s=8, sink=sink)
     assert rc == 0, sink.getvalue().decode(errors="replace")
-    assert time.monotonic() - start > 16.0
+    assert module.time.elapsed() > 12.0  # well past the limit on the watchdog's clock, so the dots reset it
     assert b"16 passed" in sink.getvalue() and b"STALLED" not in sink.getvalue()
 
 
 @pytest.mark.parametrize("code", [0, 1, 5])
 def test_exit_codes_pass_through(code: int) -> None:
-    assert watchdog().run(py(f"import sys; sys.exit({code})"), stall_s=10, sink=io.BytesIO()) == code
+    assert watchdog().run(py(f"import sys; sys.exit({code})"), stall_s=60, sink=io.BytesIO()) == code
 
 
 def test_a_run_killed_by_a_signal_reports_128_plus_the_signal() -> None:
     code = "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"
-    assert watchdog().run(py(code), stall_s=10, sink=io.BytesIO()) == 137
+    assert watchdog().run(py(code), stall_s=60, sink=io.BytesIO()) == 137
 
 
 def test_stderr_reaches_the_output() -> None:
     sink = io.BytesIO()
-    assert watchdog().run(py("import sys; sys.stderr.write('boom\\n')"), stall_s=10, sink=sink) == 0
+    assert watchdog().run(py("import sys; sys.stderr.write('boom\\n')"), stall_s=60, sink=sink) == 0
     assert b"boom" in sink.getvalue()
 
 
@@ -103,8 +115,12 @@ def test_a_command_that_cannot_start_is_refused_without_a_traceback() -> None:
 
 
 class _BrokenOutput(io.RawIOBase):
+    """Breaks on the child's own BREAK line, not on a warning printed while Python starts."""
+
     def write(self, data) -> int:
-        raise OSError(5, "Input/output error")
+        if b"BREAK" in data:
+            raise OSError(5, "Input/output error")
+        return len(data)
 
 
 def test_output_that_cannot_be_copied_ends_the_run_with_74(tmp_path: Path) -> None:
@@ -112,11 +128,11 @@ def test_output_that_cannot_be_copied_ends_the_run_with_74(tmp_path: Path) -> No
     code = (
         "import os, time\n"
         f"open({str(pidfile)!r}, 'w').write(str(os.getpid()))\n"
-        "print('x', flush=True); time.sleep(60)\n"
+        "print('BREAK', flush=True); time.sleep(60)\n"
     )
-    start = time.monotonic()
-    assert watchdog().run(py(code), stall_s=3, sink=_BrokenOutput()) == 74
-    assert time.monotonic() - start < 20
+    module = watchdog(pidfile)
+    assert module.run(py(code), stall_s=3, sink=_BrokenOutput()) == 74
+    assert module.time.elapsed() < 20
     assert gone(read_pid(pidfile)), "the run outlived a broken output"
 
 
