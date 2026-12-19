@@ -176,8 +176,12 @@ jobs:
       - name: Install dependencies
         run: pip install --require-hashes -r app/requirements.lock
 
+      # pytest-xdist: one worker per runner vCPU (4 on ubuntu-24.04). The serial
+      # run took 8.4-12.3 min across the last 19 runs and was this workflow's
+      # critical path. The xdist header line ("N workers [M items]") carries
+      # the collected count, which must equal the serial `--collect-only` count.
       - name: Pytest unit tests
-        run: pytest tests/ -v --tb=short
+        run: pytest tests/ -n auto -v --tb=short
         working-directory: .
 
       - name: Pytest swarm tests
