@@ -18,6 +18,10 @@ Reconciliation with current Main retains all prior compatible pins and adds only
 its existing `psycopg[binary]==3.3.5` declaration (`psycopg` and
 `psycopg-binary`). The deployment graph contains 97 pinned distributions.
 
+The parallel test runner (19/12/2026) adds the test dependency `pytest-xdist`
+and its `execnet` dependency, so CI can run `pytest tests/ -n auto`. They ship
+in the image beside the existing `pytest` pin and are not imported by the app.
+
 Refresh from the existing output so compatible pins are retained:
 
 ```sh
