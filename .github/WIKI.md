@@ -1,12 +1,12 @@
 # .github — Wiki
 
-_Last updated: 2026-10-05T10:48:28Z (commits 1801f4a..493b8e7)_
+_Last updated: 2026-12-19T04:22:27Z (commits f41d6db..38adf08)_
 
 ## Recent changes
-- 493b8e7 — fix(dashboard): gate /api/flow-board behind login; main CI is red without it (#895)
+- 38adf08 — perf(ci): run pytest unit tests in parallel with pytest-xdist (#1083)
 
 ## Architecture (current)
 Auto-stub: `.github/` had 1 recent commits. SDK unavailable for synthesis.
 
 ## Files of interest
-- .github/smoke-surfaces.json — touched in recent commits
+- .github/workflows/ci.yml — touched in recent commits

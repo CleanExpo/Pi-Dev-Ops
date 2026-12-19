@@ -1,13 +1,14 @@
 # app — Wiki
 
-_Last updated: 2026-09-21T00:45:37Z (commits ed2d67a..6abe949)_
+_Last updated: 2026-12-19T04:22:27Z (commits f41d6db..38adf08)_
 
 ## Recent changes
-- 6abe949 — fix(smoke): RA-7596 treat fail-closed verify as A4 terminal (#794)
+- 38adf08 — perf(ci): run pytest unit tests in parallel with pytest-xdist (#1083)
 
 ## Architecture (current)
 Auto-stub: `app/` had 1 recent commits. SDK unavailable for synthesis.
 
 ## Files of interest
-- app/server/session_delivery.py — touched in recent commits
-- app/server/session_phases.py — touched in recent commits
+- app/requirements-lock.md — touched in recent commits
+- app/requirements.lock — touched in recent commits
+- app/requirements.txt — touched in recent commits
