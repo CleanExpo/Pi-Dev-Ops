@@ -18,7 +18,7 @@ function harness(on: any, opts: { env: Record<string, string>; chain: () => { ex
   mock.store(on, {})
   on('session.id', () => ({ value: 'sess-1' }))
   on('session.repo', () => ({ value: { root: '/w', remote: 'https://github.com/CleanExpo/Pi-Dev-Ops.git', internal: false } }))
-  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.model', () => ({ value: 'made-up-model' }))
   on('session.start', () => ({ cwd: '/w' }))
   on('session.measure', ($: unknown, e: unknown) => e)
   on('session.end', () => ({}))
