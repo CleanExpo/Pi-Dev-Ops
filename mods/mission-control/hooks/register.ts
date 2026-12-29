@@ -14,7 +14,7 @@
 //   MC_LANE_URL     Pi-CEO backend base URL
 //   MC_LANE_SECRET  the X-Pi-CEO-Secret the fleet already uses
 // Read from this process's environment, else from launchd (`/bin/launchctl getenv`),
-// as a pair from one place. Checked again on every tool call and /mc while missing,
+// as a pair from one place, else the key from the login Keychain. Checked again on every tool call and /mc while missing,
 // so an app that started before the launch agent finds them without a restart.
 // With neither place holding both, /mc and the tool say "not configured", naming
 // what each place holds by setting name only, and nothing is fetched.
@@ -27,11 +27,15 @@ import { formatAge, NO_HOLD_REASON, summarize, unknown, type FleetRead, type Mac
 import {
   clean,
   fromLaunchctl,
+  KEYCHAIN_ARGV,
+  keychainConfig,
   launchctlArgv,
   LAUNCHCTL_TIMEOUT_MS,
+  mayAskKeychain,
   notConfiguredDetail,
   pickLaneConfig,
   scrubSecret,
+  type KeychainRead,
   type LaneConfig,
   type LaneVars,
   type LaunchdRead,
@@ -64,18 +68,32 @@ async function readLaunchd($: EngineInterface): Promise<LaunchdRead> {
   }
 }
 
-// Environment first; launchd only when the environment lacks the pair. A miss is never kept,
+// The key alone, straight from the login Keychain (lane_config.ts, KEYCHAIN).
+async function readKeychain($: EngineInterface): Promise<KeychainRead> {
+  try {
+    return { secret: fromLaunchctl(await $.process.run(KEYCHAIN_ARGV, { timeoutMs: LAUNCHCTL_TIMEOUT_MS })) }
+  } catch (err) {
+    return { error: err instanceof Error ? err.name : 'error' }
+  }
+}
+
+// Environment first; launchd only when the environment lacks the pair, then the Keychain. A miss is never kept,
 // so the next call looks again. A hit is kept for the life of this load.
 async function resolveConfig($: EngineInterface): Promise<Resolved> {
   if (st.cfg) return { cfg: st.cfg }
   const env: LaneVars = { url: clean(await $.env.get('MC_LANE_URL')), secret: clean(await $.env.get('MC_LANE_SECRET')) }
   let launchd: LaunchdRead | null = null
+  let keychain: KeychainRead | null = null
   let cfg = pickLaneConfig(env, null)
   if (!cfg) {
     launchd = await readLaunchd($)
     cfg = 'vars' in launchd ? pickLaneConfig(env, launchd.vars) : null
   }
-  if (!cfg) return { why: `mission-control ${notConfiguredDetail(env, launchd)}` }
+  if (!cfg && mayAskKeychain(env, launchd)) {
+    keychain = await readKeychain($)
+    cfg = keychainConfig(env, launchd, keychain)
+  }
+  if (!cfg) return { why: `mission-control ${notConfiguredDetail(env, launchd, keychain)}` }
   st.cfg = cfg
   $.ui.log(`mission-control: settings read from ${cfg.source}`)
   return { cfg }

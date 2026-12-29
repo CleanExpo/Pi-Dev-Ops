@@ -15,6 +15,12 @@
 // otherwise launchd when it holds both, otherwise nothing. A URL from one place sent with a
 // secret from the other would send a secret to a server it was never meant for.
 //
+// KEYCHAIN (founder ruling 17/12/2026: the key lives in the Keychain, not in the login-wide
+// environment, where every program and its children can print it). When neither place above holds
+// the pair, the key is read from the login Keychain at the moment of use. The Keychain item carries
+// no address, so its key goes to one address only, KEYCHAIN_URL, which the environment or launchd
+// must also name. Any other address gets no key and the Keychain is not even asked.
+//
 // NAMES ONLY. Nothing here returns or formats a value except pickLaneConfig, whose result goes
 // straight into a request header. Diagnostics name which settings are set, never what they hold.
 //
@@ -27,10 +33,16 @@ export const LAUNCHCTL = '/bin/launchctl'
 export const LAUNCHCTL_TIMEOUT_MS = 3000
 
 export type LaneVars = { url?: string; secret?: string; host?: string }
-export type LaneSource = 'env' | 'launchd'
+export type LaneSource = 'env' | 'launchd' | 'keychain'
 export type LaneConfig = { url: string; secret: string; host: string; source: LaneSource }
 /** What launchd gave: its settings, or why they could not be read (an error's type name). */
 export type LaunchdRead = { vars: LaneVars } | { error: string }
+
+export const KEYCHAIN_URL = 'https://pi-dev-ops-production.up.railway.app'
+/** Absolute path and argument list; the key comes back on stdout and is never an argument. */
+export const KEYCHAIN_ARGV = ['/usr/bin/security', 'find-generic-password', '-s', 'mc-lane-secret', '-a', 'fleet', '-w']
+/** What the Keychain gave: the key, nothing, or why it could not be read (an error's type name). */
+export type KeychainRead = { secret?: string } | { error: string }
 
 export function launchctlArgv(name: string): string[] {
   return [LAUNCHCTL, 'getenv', name]
@@ -70,6 +82,20 @@ export function pickLaneConfig(env: LaneVars, launchd: LaneVars | null): LaneCon
   return null
 }
 
+/** Whether the Keychain may be asked at all: the known address, named by the environment or launchd. */
+export function mayAskKeychain(env: LaneVars, launchd: LaunchdRead | null): boolean {
+  const url = clean(env.url) ?? (launchd && 'vars' in launchd ? clean(launchd.vars.url) : undefined)
+  return url?.replace(/\/+$/, '') === KEYCHAIN_URL
+}
+
+/** The Keychain's key with the one address it may go to. Call only after mayAskKeychain. */
+export function keychainConfig(env: LaneVars, launchd: LaunchdRead | null, read: KeychainRead): LaneConfig | null {
+  const secret = 'secret' in read ? clean(read.secret) : undefined
+  if (!secret) return null
+  const host = clean(env.host) ?? (launchd && 'vars' in launchd ? clean(launchd.vars.host) : undefined) ?? 'unknown'
+  return { url: KEYCHAIN_URL, secret, host, source: 'keychain' }
+}
+
 /** Error text with every copy of the secret replaced. Call it before truncating, never after. */
 export function scrubSecret(text: string, secret: string | undefined): string {
   return secret ? text.split(secret).join('[redacted]') : text
@@ -79,8 +105,9 @@ const describe = (v: LaneVars) =>
   `URL ${clean(v.url) ? 'set' : 'unset'}, secret ${clean(v.secret) ? 'set' : 'unset'}`
 
 /** Why there is no config, per place looked, by name only. */
-export function notConfiguredDetail(env: LaneVars, launchd: LaunchdRead | null): string {
+export function notConfiguredDetail(env: LaneVars, launchd: LaunchdRead | null, keychain: KeychainRead | null = null): string {
   const where =
     launchd === null ? 'launchd: not asked' : 'error' in launchd ? `launchd: unreadable (${launchd.error})` : `launchd: ${describe(launchd.vars)}`
-  return `not configured: MC_LANE_URL / MC_LANE_SECRET (environment: ${describe(env)}; ${where})`
+  const chain = keychain === null ? '' : 'error' in keychain ? `; keychain: unreadable (${keychain.error})` : '; keychain: no key'
+  return `not configured: MC_LANE_URL / MC_LANE_SECRET (environment: ${describe(env)}; ${where}${chain})`
 }
