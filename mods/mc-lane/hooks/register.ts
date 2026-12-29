@@ -12,10 +12,10 @@
 //   MC_LANE_SECRET  the X-Pi-CEO-Secret the fleet already uses for heartbeats
 //   MC_LANE_HOST    this machine's fleet name (as in mesh_machines.host)
 // From this process's environment, else from launchd (`/bin/launchctl getenv`), with
-// URL and secret as a pair from one place, else the key from the login Keychain. With neither place holding both the mod
-// records nothing, says so once in the transcript (by setting name only), and looks
-// again every RETRY_MS: an app that started before the launch agent starts
-// reporting once launchd has the settings. Unconfigured must read as "not
+// URL and secret as a pair from one place, else the key from the login Keychain for the
+// production URL. When none of these gives both, the mod records nothing, says so once in
+// the transcript (by setting name only), and looks again every RETRY_MS: an app that
+// started before the launch agent starts reporting once the settings are there. Unconfigured must read as "not
 // reporting", never as idle.
 //
 // HOT RELOAD. Every reload re-runs `register` and `session.start`, resets the
@@ -177,7 +177,7 @@ async function resolveLane($: EngineInterface): Promise<{ cfg: Config } | { why:
   return own ? { cfg: own } : { why: notConfiguredDetail(env, launchd, keychain) }
 }
 
-// The retry tick: once launchd holds the settings, start reporting and stop looking.
+// The retry tick: once the settings are there, start reporting and stop looking.
 async function retryLane($: EngineInterface): Promise<void> {
   if (st.cfg) return
   const res = await resolveLane($)

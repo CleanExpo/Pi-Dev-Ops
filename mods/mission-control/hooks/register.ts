@@ -14,9 +14,9 @@
 //   MC_LANE_URL     Pi-CEO backend base URL
 //   MC_LANE_SECRET  the X-Pi-CEO-Secret the fleet already uses
 // Read from this process's environment, else from launchd (`/bin/launchctl getenv`),
-// as a pair from one place, else the key from the login Keychain. Checked again on every tool call and /mc while missing,
-// so an app that started before the launch agent finds them without a restart.
-// With neither place holding both, /mc and the tool say "not configured", naming
+// as a pair from one place, else the key from the login Keychain for the production URL.
+// Checked again on every tool call and /mc while missing, so an app that started before
+// the launch agent finds them without a restart. When none of these gives both, /mc and the tool say "not configured", naming
 // what each place holds by setting name only, and nothing is fetched.
 //
 // Functions that take `$` are top-level declarations: the engine scans the
