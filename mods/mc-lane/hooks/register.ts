@@ -12,10 +12,10 @@
 //   MC_LANE_SECRET  the X-Pi-CEO-Secret the fleet already uses for heartbeats
 //   MC_LANE_HOST    this machine's fleet name (as in mesh_machines.host)
 // From this process's environment, else from launchd (`/bin/launchctl getenv`), with
-// URL and secret as a pair from one place. With neither place holding both the mod
-// records nothing, says so once in the transcript (by setting name only), and looks
-// again every RETRY_MS: an app that started before the launch agent starts
-// reporting once launchd has the settings. Unconfigured must read as "not
+// URL and secret as a pair from one place, else the key from the login Keychain for the
+// production URL. When none of these gives both, the mod records nothing, says so once in
+// the transcript (by setting name only), and looks again every RETRY_MS: an app that
+// started before the launch agent starts reporting once the settings are there. Unconfigured must read as "not
 // reporting", never as idle.
 //
 // HOT RELOAD. Every reload re-runs `register` and `session.start`, resets the
@@ -37,8 +37,9 @@ import {
   type LaneEvent, type LaneEventKind,
 } from './lane'
 import {
-  clean, fromLaunchctl, launchctlArgv, LAUNCHCTL_TIMEOUT_MS, notConfiguredDetail, pickLaneConfig, scrubSecret,
-  type LaneConfig, type LaneVars, type LaunchdRead,
+  clean, fromLaunchctl, KEYCHAIN_ARGV, keychainConfig, launchctlArgv, LAUNCHCTL_TIMEOUT_MS, mayAskKeychain,
+  notConfiguredDetail, pickLaneConfig, scrubSecret,
+  type KeychainRead, type LaneConfig, type LaneVars, type LaunchdRead,
 } from './lane_config'
 
 const FLUSH_MS = 5_000
@@ -144,9 +145,19 @@ async function readLaunchd($: EngineInterface): Promise<LaunchdRead> {
   }
 }
 
+// The key alone, straight from the login Keychain (lane_config.ts, KEYCHAIN).
+async function readKeychain($: EngineInterface): Promise<KeychainRead> {
+  try {
+    return { secret: fromLaunchctl(await $.process.run(KEYCHAIN_ARGV, { timeoutMs: LAUNCHCTL_TIMEOUT_MS })) }
+  } catch (err) {
+    return { error: err instanceof Error ? err.name : 'error' }
+  }
+}
+
 /**
  * Environment first; launchd when the environment lacks the pair, or holds the pair but no host
- * (then launchd supplies only the host label: pickLaneConfig keeps the environment's pair).
+ * (then launchd supplies only the host label: pickLaneConfig keeps the environment's pair). The
+ * Keychain comes last, for the key alone.
  */
 async function resolveLane($: EngineInterface): Promise<{ cfg: Config } | { why: string }> {
   const env: LaneVars = {
@@ -159,10 +170,14 @@ async function resolveLane($: EngineInterface): Promise<{ cfg: Config } | { why:
   const launchd = await readLaunchd($)
   if (fromEnv) return { cfg: 'vars' in launchd ? pickLaneConfig(env, launchd.vars) ?? fromEnv : fromEnv }
   const cfg = 'vars' in launchd ? pickLaneConfig(env, launchd.vars) : null
-  return cfg ? { cfg } : { why: notConfiguredDetail(env, launchd) }
+  if (cfg) return { cfg }
+  if (!mayAskKeychain(env, launchd)) return { why: notConfiguredDetail(env, launchd) }
+  const keychain = await readKeychain($)
+  const own = keychainConfig(env, launchd, keychain)
+  return own ? { cfg: own } : { why: notConfiguredDetail(env, launchd, keychain) }
 }
 
-// The retry tick: once launchd holds the settings, start reporting and stop looking.
+// The retry tick: once the settings are there, start reporting and stop looking.
 async function retryLane($: EngineInterface): Promise<void> {
   if (st.cfg) return
   const res = await resolveLane($)

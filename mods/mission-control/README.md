@@ -24,8 +24,12 @@ Server: `app/server/routes/mesh.py` `fleet()` · snapshot: `app/server/mesh_flee
 | `MC_LANE_URL` | Pi-CEO backend base URL |
 | `MC_LANE_SECRET` | the `X-Pi-CEO-Secret` the fleet already uses (the fleet read accepts it) |
 
-Unset URL or secret → `/mc` and the tool answer
-`mission-control not configured: MC_LANE_URL / MC_LANE_SECRET unset` and nothing is fetched.
+The secret may be left unset. When neither the environment nor launchd holds the URL and secret together,
+the mod reads the secret from the login Keychain (item `mc-lane-secret`, account `fleet`), and only for
+the production URL.
+
+No URL, or no secret in any of those places → `/mc` and the tool answer `mission-control not configured`,
+naming what each place holds, and nothing is fetched.
 
 ## Check and test
 

@@ -48,7 +48,7 @@ export type Summary = {
   degraded: boolean
   errors: string[]
   /** Where the link settings came from (lane_config.ts). Absent when not configured. */
-  configSource?: 'env' | 'launchd'
+  configSource?: 'env' | 'launchd' | 'keychain'
 }
 
 export const RECENT_SHIPS = 5

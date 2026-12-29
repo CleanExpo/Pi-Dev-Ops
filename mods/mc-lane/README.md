@@ -20,7 +20,11 @@ Spec: `docs/specs/claude-mods-integration.md` §3.1 · Server: `app/server/route
 | `MC_LANE_SECRET` | the `X-Pi-CEO-Secret` the fleet already uses for heartbeats |
 | `MC_LANE_HOST` | this machine's fleet name, as in `mesh_machines.host` |
 
-Unset URL or secret → the mod sends nothing and logs one line saying so.
+The secret may be left unset. When neither the environment nor launchd holds the URL and secret together,
+the mod reads the secret from the login Keychain (item `mc-lane-secret`, account `fleet`), and only for
+the production URL.
+
+No URL, or no secret in any of those places → the mod sends nothing and logs one line saying so.
 
 ## Check and test
 
