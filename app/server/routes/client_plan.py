@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.server.kill_switch import check_hard_stop
+from app.server.kill_switch import KillSwitchAbort, check_hard_stop
 
 from ..spec_pipeline import persistence as persist
 from ..spec_pipeline.llm import complete_with_evidence, try_parse_json_object
@@ -85,11 +85,11 @@ async def _authenticated(request: Request, key: str) -> PlanRequest:
         raise HTTPException(401, "Invalid signature")
     try:
         claimed = json.loads(body).get("tracking_id")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         raise HTTPException(401, "Invalid signature") from None
     given = request.headers.get("x-route-signature", "")
     # The shared raw-hex HMAC-SHA256 check, so this file compares no secret of its own.
-    if not isinstance(claimed, str) or not re.fullmatch(r"[0-9a-f]{64}", given) or not verify_linear_signature(
+    if not isinstance(claimed, str) or not re.match(UUID + r"\Z", claimed) or not re.fullmatch(r"[0-9a-f]{64}", given) or not verify_linear_signature(
             _message(ts, claimed, body), given, key):
         raise HTTPException(401, "Invalid signature")
     try:
@@ -128,10 +128,28 @@ async def _make_plan(folder: str, req: PlanRequest, record: dict[str, Any]) -> N
         outcome = await complete_with_evidence(prompt=build_prompt(req), role="spm_runner", max_tokens=1200)
         plan = Plan.model_validate(try_parse_json_object(outcome.text))
         record = {**record, "status": "ready", "plan": plan.model_dump()}
+    except KillSwitchAbort:
+        record = {**record, "status": "failed", "tries": record["tries"] - 1}  # a stop is not the request's fault
     except Exception as exc:  # noqa: BLE001 - every failure becomes a recorded state, never a silent loss
         log.warning("client plan %s failed: %s", folder, type(exc).__name__)
         record = {**record, "status": "refused" if record["tries"] >= MAX_TRIES else "failed"}
     persist.write_json(folder, FILE, record)
+
+
+def _saved(folder: str) -> dict[str, Any] | None:
+    try:
+        return persist.read_json(folder, FILE)
+    except ValueError:
+        log.warning("client plan %s: the saved file is damaged, starting again", folder)
+        return None
+
+
+def _stopped() -> bool:
+    try:
+        check_hard_stop()
+    except KillSwitchAbort:
+        return True
+    return False
 
 
 @router.post("")
@@ -141,12 +159,14 @@ async def client_plan(request: Request, background: BackgroundTasks) -> Response
         raise HTTPException(503, "Client plans are not connected")
     req = await _authenticated(request, key)
     folder = f"client-{req.tracking_id}"
-    seen = persist.read_json(folder, FILE)
+    seen = _saved(folder)
     print_ = _fingerprint(req)
     if seen and seen["fingerprint"] != print_:
         raise HTTPException(409, "This tracking id belongs to a different request")
     if seen and seen["status"] in ("ready", "refused"):
         return _signed(key, req.tracking_id, {"status": seen["status"], "plan": seen.get("plan")})
+    if _stopped():  # nothing starts and no try is used; the caller keeps waiting
+        return _signed(key, req.tracking_id, {"status": "working"})
     # Nothing awaits between the read above and this write, so two calls in one process cannot both start a plan.
     if not seen or seen["status"] == "failed" or time.time() - seen["started"] > WORKING_LIMIT_S:
         tries = (seen or {}).get("tries", 0)

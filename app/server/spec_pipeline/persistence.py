@@ -57,7 +57,7 @@ def list_pipelines(limit: int = 20) -> list[dict[str, Any]]:
         return []
     rows: list[dict[str, Any]] = []
     for d in sorted(PIPELINES_ROOT.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
-        if not d.is_dir():
+        if not d.is_dir() or d.name.startswith("client-"):  # client plans (routes/client_plan.py) are not pipeline runs
             continue
         meta = read_json(d.name, "meta.json") or {}
         rows.append({

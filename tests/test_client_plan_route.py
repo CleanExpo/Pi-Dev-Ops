@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.server.kill_switch import KillSwitchAbort
 from app.server.routes import client_plan
 from app.server.spec_pipeline import persistence
 
@@ -70,6 +71,43 @@ def test_malformed_signature_is_refused(door, sig):
     assert door.prompts == []
 
 
+@pytest.mark.parametrize("body", [b"[" * 32000, b'{"tracking_id":"\\ud800"}', b"null", b"\xff"],
+                         ids=["deep", "surrogate", "null", "not-utf8"])
+def test_unsigned_odd_bodies_are_refused_not_a_crash(door, body):
+    r = door.client.post("/api/client-plan", content=body, headers={
+        "X-Route-Timestamp": str(int(time.time())), "X-Route-Signature": "0" * 64})
+    assert r.status_code == 401
+
+
+def test_the_emergency_stop_uses_no_tries(door, monkeypatch):
+    def stop():
+        raise KillSwitchAbort("HARD_STOP", {})
+    tid = str(uuid.uuid4())
+    monkeypatch.setattr(client_plan, "check_hard_stop", stop)
+    assert [ask(door, tid).json()["status"] for _ in range(5)] == ["working"] * 5
+    assert door.prompts == []
+    # The stop can also land after the request was taken and before the model is asked.
+    calls = iter([None, stop])
+    monkeypatch.setattr(client_plan, "check_hard_stop", lambda: (next(calls) or (lambda: None))())
+    ask(door, tid)
+    monkeypatch.setattr(client_plan, "check_hard_stop", lambda: None)
+    ask(door, tid)
+    assert ask(door, tid).json()["status"] == "ready"
+    assert persistence.read_json(f"client-{tid}", client_plan.FILE)["tries"] == 1
+
+
+def test_a_damaged_file_starts_again(door):
+    tid = str(uuid.uuid4())
+    persistence.write_text(f"client-{tid}", client_plan.FILE, "{")
+    ask(door, tid)
+    assert ask(door, tid).json()["status"] == "ready"
+
+
+def test_client_plans_stay_out_of_the_pipeline_list(door):
+    ask(door, str(uuid.uuid4()))
+    assert persistence.list_pipelines() == []
+
+
 def test_off_without_a_key(door, monkeypatch):
     monkeypatch.delenv("CLIENT_ROUTE_PI_KEY")
     assert ask(door, str(uuid.uuid4())).status_code == 503
@@ -83,7 +121,8 @@ def test_same_id_for_different_words_is_refused(door):
 
 def test_unknown_field_and_odd_ids_are_refused(door):
     assert ask(door, str(uuid.uuid4()), dry_run=False).status_code == 422
-    assert ask(door, "../../etc").status_code == 422
+    assert ask(door, "../../etc").status_code == 401
+    assert ask(door, str(uuid.uuid4()) + "\n").status_code == 401
 
 
 @pytest.mark.parametrize("answer", ["not json", json.dumps({**GOOD, "ship": True}), json.dumps({**GOOD, "risk": "none"}),
