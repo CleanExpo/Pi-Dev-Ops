@@ -54,6 +54,11 @@ class Plan(BaseModel):
     risk: str = Field(pattern="^(low|medium|high)$")
 
 
+def _folder(tracking_id: str) -> str:
+    # Beside the pipeline runs, not among them, so client plans never appear in the pipeline list. The id is a checked UUID.
+    return f"../client-plans/{tracking_id}"
+
+
 def _key() -> str:
     return (os.environ.get("CLIENT_ROUTE_PI_KEY") or "").strip()
 
@@ -158,7 +163,7 @@ async def client_plan(request: Request, background: BackgroundTasks) -> Response
     if not key:
         raise HTTPException(503, "Client plans are not connected")
     req = await _authenticated(request, key)
-    folder = f"client-{req.tracking_id}"
+    folder = _folder(req.tracking_id)
     seen = _saved(folder)
     print_ = _fingerprint(req)
     if seen and seen["fingerprint"] != print_:

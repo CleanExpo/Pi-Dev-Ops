@@ -22,7 +22,7 @@ GOOD = {"summary": "We will change your opening hours.", "steps": ["Change the h
 @pytest.fixture
 def door(monkeypatch, tmp_path):
     monkeypatch.setenv("CLIENT_ROUTE_PI_KEY", KEY)
-    monkeypatch.setattr(persistence, "PIPELINES_ROOT", tmp_path)
+    monkeypatch.setattr(persistence, "PIPELINES_ROOT", tmp_path / "spec-pipelines")
     monkeypatch.setattr(client_plan, "check_hard_stop", lambda: None)
     app = FastAPI()
     app.include_router(client_plan.router)
@@ -93,18 +93,20 @@ def test_the_emergency_stop_uses_no_tries(door, monkeypatch):
     monkeypatch.setattr(client_plan, "check_hard_stop", lambda: None)
     ask(door, tid)
     assert ask(door, tid).json()["status"] == "ready"
-    assert persistence.read_json(f"client-{tid}", client_plan.FILE)["tries"] == 1
+    assert persistence.read_json(client_plan._folder(tid), client_plan.FILE)["tries"] == 1
 
 
 def test_a_damaged_file_starts_again(door):
     tid = str(uuid.uuid4())
-    persistence.write_text(f"client-{tid}", client_plan.FILE, "{")
+    persistence.write_text(client_plan._folder(tid), client_plan.FILE, "{")
     ask(door, tid)
     assert ask(door, tid).json()["status"] == "ready"
 
 
 def test_client_plans_stay_out_of_the_pipeline_list(door):
-    ask(door, str(uuid.uuid4()))
+    tid = str(uuid.uuid4())
+    ask(door, tid)
+    assert persistence.read_json(client_plan._folder(tid), client_plan.FILE)["status"] == "ready"
     assert persistence.list_pipelines() == []
 
 
