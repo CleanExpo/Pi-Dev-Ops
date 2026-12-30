@@ -846,6 +846,17 @@
       "_comment": "RA-8885: held mesh run alert (app/server/routes/mesh_run_alert.py). Same X-Pi-CEO-Secret gate as /api/mesh/heartbeat. /api/pi-ceo is in PROTECTED_API_PREFIXES, so this proves the dashboard session gate refuses anonymous access to the path; it does NOT prove the route's own secret check, which tests/test_internal_secret_routes.py covers offline. An authenticated probe is deliberately NOT declared: a valid secret would file a Linear ticket (state mutation)."
     },
     {
+      "name": "client-plan-unauth",
+      "path": "/api/pi-ceo/api/client-plan",
+      "method": "POST",
+      "auth": false,
+      "expected_status": 401,
+      "body": {
+        "tracking_id": "smoke"
+      },
+      "_comment": "UNI-4365: signed, planning-only client plan door (app/server/routes/client_plan.py), called server to server by Unite-Group. As with mesh-claim-self-nosig, this probe proves only that the dashboard session gate refuses anonymous access to the path. It does NOT prove the backend route exists or that its signature check works; tests/test_client_plan_route.py covers that offline. A signed probe is deliberately NOT declared: it would spend a model call."
+    },
+    {
       "name": "mesh-lane-events-get-nosig",
       "path": "/api/pi-ceo/api/mesh/lane-events",
       "method": "GET",
