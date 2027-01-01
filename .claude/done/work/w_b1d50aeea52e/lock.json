@@ -1,0 +1,10 @@
+{
+  "schema": "done/1",
+  "work_id": "w_b1d50aeea52e",
+  "contract_digest": "3bbbb2daefb778e3b0fd5bde937591025764916725bb23e8d959480fbf01026d",
+  "baseline_head": "dd15c702744a90c65f903ab329295fa70c41fc5f",
+  "identity_key": "fix/jev-gemini-tests-fixed-date@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/mission-control-jev-date",
+  "locked_at_utc": "2027-01-01T00:55:18Z",
+  "criteria_count": 2,
+  "recipe_pins": {}
+}
