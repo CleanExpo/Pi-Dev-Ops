@@ -1,13 +1,13 @@
 # tests — Wiki
 
-_Last updated: 2026-09-21T00:45:37Z (commits ed2d67a..6abe949)_
+_Last updated: 2027-01-01T18:02:23Z (commits dd15c70..df650f6)_
 
 ## Recent changes
-- 6abe949 — fix(smoke): RA-7596 treat fail-closed verify as A4 terminal (#794)
+- df650f6 — chore(deps): move the dashboard to Next.js 16.5.3, and fix the dated Gemini tests (UNI-4394, UNI-4385) (#1086)
 
 ## Architecture (current)
 Auto-stub: `tests/` had 1 recent commits. SDK unavailable for synthesis.
 
 ## Files of interest
-- tests/test_delivery_gate.py — touched in recent commits
-- tests/test_smoke_pipeline_a4_verify.py — touched in recent commits
+- tests/conftest.py — touched in recent commits
+- tests/test_jev_platform_price_date.py — touched in recent commits
