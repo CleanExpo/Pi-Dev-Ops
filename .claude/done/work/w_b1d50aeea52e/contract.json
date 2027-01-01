@@ -1,0 +1,28 @@
+{
+  "schema": "done/1",
+  "work_id": "w_b1d50aeea52e",
+  "version": 1,
+  "supersedes": null,
+  "goal": "The Jev platform tests do not depend on today's date; live price expiry still stops spending",
+  "created_at_utc": "2027-01-01T00:55:17Z",
+  "identity_key": "fix/jev-gemini-tests-fixed-date@/Users/phillmcgurk/Pi-Dev-Ops/.git/worktrees/mission-control-jev-date",
+  "baseline_observed": {
+    "head": "dd15c702744a90c65f903ab329295fa70c41fc5f",
+    "branch": "fix/jev-gemini-tests-fixed-date",
+    "dirty_count": 0
+  },
+  "criteria": [
+    {
+      "id": "C1",
+      "text": "Every Jev platform test passes whatever today's date is, and live code still sends nothing once its price list has expired",
+      "recipe": "\"/Volumes/MacBook SSD EXT/agent-work/foreman-ci-venv/bin/python\" -m pytest -q -p no:cacheprovider -n 4 tests -k jev",
+      "timeout": 900
+    },
+    {
+      "id": "C2",
+      "text": "No live Gemini code, price or spending cap changed",
+      "recipe": "git diff --quiet origin/main...HEAD -- jev_platform && git diff --quiet HEAD -- jev_platform",
+      "timeout": 60
+    }
+  ]
+}

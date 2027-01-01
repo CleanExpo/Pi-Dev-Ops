@@ -1,6 +1,7 @@
 """
 conftest.py — shared pytest fixtures for Pi-CEO unit tests.
 """
+import datetime as dt
 import os
 import sys
 from collections.abc import Iterator
@@ -105,6 +106,19 @@ def _isolated_jev_spend_ledger(tmp_path, monkeypatch):
     """Fake Jev calls are recorded too; they must never reach the machine's real spend ledger."""
     monkeypatch.setenv("JEV_SPEND_LEDGER", str(tmp_path / "jev-spend.sqlite"))
     monkeypatch.delenv("JEV_DAILY_CAP_USD", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _gemini_price_date(monkeypatch):
+    """Judge the dated Gemini price list on a fixed day, not on the day the suite runs.
+
+    Live code must refuse to send once its prices expire, so on 01/01/2027 every test that
+    sends through the fake transport failed with no code change. A test about expiry sets
+    its own date, after this runs.
+    """
+    gemini = sys.modules.get("jev_platform.gemini")
+    if gemini is not None:
+        monkeypatch.setattr(gemini, "today", lambda: dt.date(2026, 10, 1))
 
 
 @pytest.fixture(autouse=True)
